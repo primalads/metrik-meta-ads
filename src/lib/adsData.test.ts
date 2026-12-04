@@ -154,6 +154,50 @@ describe("importação local Meta Ads", () => {
     expect(parsed.missing).not.toContain("Lead");
   });
 
+  it("lê CompleteRegistration como Lead pelo indicador de resultados da Meta", async () => {
+    const csv = [
+      "Nome da campanha;Valor gasto;Resultados;Indicador de resultados;Custo por resultado",
+      "Campanha A;40;4;actions:offsite_conversion.fb_pixel_complete_registration;10",
+      "Campanha B;24;2;Cadastros concluídos no site;12",
+      "Campanha C;8;8;actions:app_custom_event.fb_mobile_complete_registration;1",
+    ].join("\n");
+    const parsed = await parseAdsFile(new File([csv], "cadastros.csv"));
+    const metrics = aggregateMetrics(parsed.rows);
+
+    expect(parsed.rows.map((row) => row.leads)).toEqual([4, 2, undefined]);
+    expect(metrics.leads).toBe(6);
+    expect(metrics.costPerLead).toBeCloseTo(64 / 6);
+    expect(parsed.missing).not.toContain("Lead");
+  });
+
+  it("prioriza o cadastro concluído quando os dois eventos aparecem na mesma linha", async () => {
+    const csv = [
+      "Campaign name;Amount spent;Lead;Website registrations completed;Results;Result indicator;Cost per result",
+      "Campanha A;120;10;4;10;actions:offsite_conversion.fb_pixel_lead;12",
+      "Campanha B;30;3;;;;10",
+      "Campanha C;20;2;0;2;actions:offsite_conversion.fb_pixel_lead;10",
+      "Campanha D;50;7;;5;actions:offsite_conversion.fb_pixel_complete_registration;10",
+    ].join("\n");
+    const parsed = await parseAdsFile(new File([csv], "lead-e-cadastro.csv"));
+    const metrics = aggregateMetrics(parsed.rows);
+
+    expect(parsed.rows.map((row) => row.leads)).toEqual([4, 3, 0, 5]);
+    expect(metrics.leads).toBe(12);
+    expect(metrics.costPerLead).toBeCloseTo(200 / 12);
+  });
+
+  it("lê a coluna CompleteRegistration sem confundir custo com quantidade", async () => {
+    const csv = [
+      "Campanha;Valor gasto;Custo por cadastro concluído;CompleteRegistration",
+      "Campanha A;72;12;6",
+    ].join("\n");
+    const parsed = await parseAdsFile(new File([csv], "coluna-cadastro.csv"));
+
+    expect(aggregateMetrics(parsed.rows).leads).toBe(6);
+    expect(parsed.sources.leads).toBe("CompleteRegistration");
+    expect(parsed.missing).not.toContain("Lead");
+  });
+
   it("soma somente Contatos, Formulários e Conversas na métrica Resultados", async () => {
     const csv = [
       "Campaign name;Amount spent;Results;Result indicator;Contacts;Formulário;Conversations started",

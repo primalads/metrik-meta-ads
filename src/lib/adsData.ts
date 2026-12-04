@@ -15,6 +15,7 @@ export type MetricField =
   | "costPerResult"
   | "forms"
   | "leads"
+  | "completeRegistrations"
   | "conversations"
   | "contacts"
   | "engagements"
@@ -40,6 +41,7 @@ export interface AdRow {
   costPerResult?: number;
   forms?: number;
   leads?: number;
+  costPerLead?: number;
   conversations?: number;
   contacts?: number;
   engagements?: number;
@@ -92,6 +94,24 @@ export interface AggregateMetrics {
   costPerVideoView75?: number;
 }
 
+const COMPLETE_REGISTRATION_ALIASES = [
+  "CompleteRegistration",
+  "complete registration",
+  "completed registration",
+  "registrations completed",
+  "registration complete",
+  "cadastro concluído",
+  "cadastros concluídos",
+  "cadastro completo",
+  "cadastros completos",
+  "registro concluído",
+  "registros concluídos",
+  "inscrição concluída",
+  "inscrições concluídas",
+  "conclusão de cadastro",
+  "conclusões de cadastro",
+];
+
 const HEADER_ALIASES: Record<MetricField, string[]> = {
   campaign: ["campaign name", "nome da campanha", "campanha", "campaign"],
   accountName: ["account name", "ad account name", "nome da conta de anúncios", "nome da conta de anuncios", "nome da conta", "conta de anúncios", "conta de anuncios"],
@@ -109,6 +129,7 @@ const HEADER_ALIASES: Record<MetricField, string[]> = {
   costPerResult: ["cost per result", "custo por resultado", "cost per conversion", "custo por conversão", "cost per lead", "custo por lead"],
   forms: ["instant form leads", "lead form", "form completions", "formulário", "formulario", "formulários", "formularios"],
   leads: ["leads", "lead", "site leads", "website leads", "lead do site", "leads do site"],
+  completeRegistrations: COMPLETE_REGISTRATION_ALIASES,
   conversations: ["messaging conversations started", "conversations started", "conversas iniciadas", "conversas por mensagem iniciadas", "conversas"],
   contacts: ["contacts", "contato", "contatos", "contact"],
   engagements: ["post engagements", "post engagement", "engagement with the post", "engagement with post", "engagements", "engajamento com a publicação", "engajamentos com a publicação", "engajamento com publicação", "engajamentos com publicação", "engajamento da publicação", "engajamentos"],
@@ -166,6 +187,8 @@ function findColumn(headers: string[], aliases: string[], field: MetricField): n
       if (field === "results" && (header.includes("indicator") || header.includes("indicador"))) return false;
       if ((field === "results" || field === "forms") && (header.includes("cost per") || header.includes("custo por"))) return false;
       if ((field === "results" || field === "purchases") && ["value", "valor", "revenue", "receita", "amount"].some((term) => header.includes(term))) return false;
+      if (field === "leads" && /cost per|custo por|form|leadgen|generation|geracao/.test(header)) return false;
+      if (field === "completeRegistrations" && /cost|custo|value|valor|mobile|offline/.test(header)) return false;
       if ((field === "engagements" || field === "videoViews75") && (header.includes("cost per") || header.includes("custo por"))) return false;
       if (field === "date" && (header.includes("end") || header.includes("ending") || header.includes("termino") || header.includes("fim"))) return false;
       if (field === "clicks" && header.includes("ctr")) return false;
@@ -330,6 +353,14 @@ function readNumber(row: unknown[], map: Partial<Record<MetricField, number>>, f
 
 type ResultMetricKind = "forms" | "leads" | "conversations" | "contacts" | "purchases" | "engagements" | "videoViews75";
 
+const normalizedRegistrationAliases = COMPLETE_REGISTRATION_ALIASES.map(normalizeHeader);
+
+function isCompleteRegistrationIndicator(value: unknown): boolean {
+  const indicator = normalizeHeader(value);
+  if (/\b(mobile|offline)\b/.test(indicator)) return false;
+  return normalizedRegistrationAliases.some((alias) => indicator.includes(alias));
+}
+
 function classifyResultIndicator(value: unknown): ResultMetricKind | undefined {
   const normalized = normalizeHeader(value);
   if (normalized.includes("75") && (normalized.includes("video") || normalized.includes("view") || normalized.includes("visualizacao"))) return "videoViews75";
@@ -429,7 +460,9 @@ export async function parseAdsFile(file: File): Promise<ParsedAdsFile> {
     const costPerResult = readMetric("costPerResult");
     const costPerEngagement = readMetric("costPerEngagement");
     const costPerVideoView75 = readMetric("costPerVideoView75");
-    const indicatorMetric = classifyResultIndicator(valueAt(cells, map, "resultIndicator"));
+    const resultIndicator = valueAt(cells, map, "resultIndicator");
+    const registrationIsResult = isCompleteRegistrationIndicator(resultIndicator);
+    const indicatorMetric = registrationIsResult ? "leads" : classifyResultIndicator(resultIndicator);
     const resultMetric = indicatorMetric ?? classifyCampaignName(campaign);
     const derivedResultValue = (field: ResultMetricKind, explicitValue: number | undefined): number | undefined => {
       if (explicitValue !== undefined) return explicitValue;
@@ -439,7 +472,10 @@ export async function parseAdsFile(file: File): Promise<ParsedAdsFile> {
       return results;
     };
     const forms = derivedResultValue("forms", readMetric("forms"));
-    const leads = derivedResultValue("leads", readMetric("leads"));
+    const registrations = readMetric("completeRegistrations")
+      ?? (registrationIsResult ? derivedResultValue("leads", undefined) : undefined);
+    const leads = registrations ?? derivedResultValue("leads", readMetric("leads"));
+    const costPerLead = registrations !== undefined && !registrationIsResult ? undefined : costPerResult;
     const conversations = derivedResultValue("conversations", readMetric("conversations"));
     const contacts = derivedResultValue("contacts", readMetric("contacts"));
     const engagements = derivedResultValue("engagements", readMetric("engagements"));
@@ -463,6 +499,7 @@ export async function parseAdsFile(file: File): Promise<ParsedAdsFile> {
       costPerResult,
       forms,
       leads,
+      costPerLead,
       conversations,
       contacts,
       engagements,
@@ -494,6 +531,9 @@ export async function parseAdsFile(file: File): Promise<ParsedAdsFile> {
       }
     }
   });
+  if (sources.completeRegistrations) {
+    sources.leads = [sources.completeRegistrations, sources.leads].filter(Boolean).join(" / ");
+  }
   const resultFields: MetricField[] = ["results", "forms", "purchases", "conversations", "contacts"];
   const hasAnyResult = resultFields.some((field) => map[field] !== undefined);
   const derived: Partial<Record<MetricField, boolean>> = {
@@ -501,7 +541,7 @@ export async function parseAdsFile(file: File): Promise<ParsedAdsFile> {
     cpm: map.spend !== undefined && map.impressions !== undefined,
     costPerResult: map.spend !== undefined && hasAnyResult,
     forms: resultFieldsInferred.has("forms"),
-    leads: resultFieldsInferred.has("leads"),
+    leads: map.completeRegistrations !== undefined || resultFieldsInferred.has("leads"),
     conversations: resultFieldsInferred.has("conversations"),
     contacts: resultFieldsInferred.has("contacts"),
     engagements: resultFieldsInferred.has("engagements"),
@@ -658,8 +698,8 @@ export function aggregateMetrics(rows: AdRow[]): AggregateMetrics {
   const forms = sumField(rows, "forms");
   const leads = sumField(rows, "leads");
   const leadRows = rows.filter((row) => row.leads !== undefined && row.leads > 0);
-  const leadRowsHaveSpreadsheetCost = leadRows.length > 0 && leadRows.every((row) => row.costPerResult !== undefined);
-  const spreadsheetCostPerLead = leadRowsHaveSpreadsheetCost ? weightedAverage(leadRows, "costPerResult", "leads") : undefined;
+  const leadRowsHaveSpreadsheetCost = leadRows.length > 0 && leadRows.every((row) => row.costPerLead !== undefined);
+  const spreadsheetCostPerLead = leadRowsHaveSpreadsheetCost ? weightedAverage(leadRows, "costPerLead", "leads") : undefined;
   const leadRowsHaveSpend = leadRows.length > 0 && leadRows.every((row) => row.spend !== undefined);
   const leadCountWithSpend = sumField(leadRows, "leads");
   const leadSpend = sumField(leadRows, "spend");
