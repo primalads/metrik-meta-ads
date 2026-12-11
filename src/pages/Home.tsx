@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   CircleHelp,
   CloudUpload,
+  DatabaseZap,
   Eye,
   FileSpreadsheet,
   Heart,
@@ -43,9 +44,29 @@ import {
   type AggregateMetrics,
   type ParsedAdsFile,
 } from "@/lib/adsData";
+import {
+  API_PERIOD_OPTIONS,
+  fetchMetaAccounts,
+  fetchMetaInsights,
+  insightsToParsedFile,
+  type ApiDatePreset,
+  type MetaAccount,
+} from "@/lib/metaApi";
+import "@/metaApi.css";
+
+const STORAGE_ACCOUNT = "metrik.account";
+const STORAGE_PRESET = "metrik.preset";
+
+function readStored(key: string): string | null {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+
+function writeStored(key: string, value: string) {
+  try { window.localStorage.setItem(key, value); } catch { /* armazenamento indisponível */ }
+}
 
 const PERIOD_OPTIONS = [
-  { value: "all", label: "Arquivo inteiro" },
+  { value: "all", label: "Período completo" },
   { value: "7d", label: "Últimos 7 dias" },
   { value: "30d", label: "Últimos 30 dias" },
 ] as const;
@@ -130,7 +151,7 @@ function MetaToolbar({
   onCampaignChange: (value: string) => void;
   campaigns: string[];
 }) {
-  const periodText = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Arquivo inteiro";
+  const periodText = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Período completo";
   const campaignText = campaignFilter === "all" ? "Todas as campanhas" : campaignFilter;
   return (
     <header className="topbar">
@@ -245,7 +266,7 @@ function DistributionPage({
       </section>
       <div className="detail-page__intro distribution-intro">
         <div><span className="eyebrow">DISTRIBUIÇÃO</span><h2>Entrega e engajamento</h2><p>Investimento, exposição do anúncio e custo das interações no período.</p></div>
-        <span className="period-note"><span className="status-dot" />{data ? PERIOD_OPTIONS.find((option) => option.value === period)?.label : "Aguardando arquivo"}</span>
+        <span className="period-note"><span className="status-dot" />{data ? PERIOD_OPTIONS.find((option) => option.value === period)?.label : "Aguardando dados"}</span>
       </div>
       <div className="distribution-layout">
         <section className="panel distribution-panel" aria-label="Distribuição com custos correspondentes">
@@ -320,7 +341,18 @@ export default function Home() {
   const [campaignFilter, setCampaignFilter] = useState("all");
   const [period, setPeriod] = useState<PeriodFilter>("all");
   const [activePage, setActivePage] = useState<DashboardPage>("overview");
-  const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Arquivo inteiro";
+  const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Período completo";
+  const [source, setSource] = useState<"api" | "file">("api");
+  const [accounts, setAccounts] = useState<MetaAccount[]>([]);
+  const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
+  const [apiPreset, setApiPreset] = useState<ApiDatePreset>(() => {
+    const stored = readStored(STORAGE_PRESET);
+    return API_PERIOD_OPTIONS.some((option) => option.value === stored) ? stored as ApiDatePreset : "last_30d";
+  });
+  const [apiLoading, setApiLoading] = useState(false);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+  const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
+  const requestId = useRef(0);
 
   const filteredRows = useMemo(() => {
     if (!data) return [];
@@ -338,6 +370,65 @@ export default function Home() {
   const campaignMetrics = useMemo(() => aggregateCampaigns(filteredRows), [filteredRows]);
   const campaigns = useMemo(() => data ? uniqueCampaigns(data.rows) : [], [data]);
 
+  const loadInsights = useCallback(async (account: string, preset: ApiDatePreset, accountList: MetaAccount[]) => {
+    if (!account) return;
+    const current = ++requestId.current;
+    setApiLoading(true);
+    setError("");
+    try {
+      const response = await fetchMetaInsights(account, preset);
+      if (current !== requestId.current) return;
+      const parsed = insightsToParsedFile(response, accountList.find((item) => item.id === account));
+      setData(parsed);
+      setSource("api");
+      setFetchedAt(new Date(response.fetchedAt));
+      setCampaignFilter("all");
+      setPeriod((value) => (value === "7d" && (preset === "last_14d" || preset === "last_30d" || preset === "this_month" || preset === "last_month") ? value : "all"));
+      if (!parsed.rows.length) setError("A Meta não retornou dados de veiculação para essa conta no período escolhido.");
+    } catch (cause) {
+      if (current !== requestId.current) return;
+      setError(cause instanceof Error ? cause.message : "Não consegui buscar os dados da Meta. Tente novamente.");
+    } finally {
+      if (current === requestId.current) setApiLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setAccountsLoading(true);
+      try {
+        const list = await fetchMetaAccounts();
+        if (cancelled) return;
+        setAccounts(list);
+        const stored = readStored(STORAGE_ACCOUNT);
+        const initial = list.find((item) => item.id === stored)?.id ?? list.find((item) => item.status === 1)?.id ?? list[0]?.id ?? "";
+        setAccountId(initial);
+        if (initial) void loadInsights(initial, apiPreset, list);
+        else setError("Nenhuma conta de anúncios liberada para o token. Atribua contas ao usuário do sistema no Gerenciador de Negócios.");
+      } catch (cause) {
+        if (!cancelled) setError(cause instanceof Error ? `API Meta indisponível: ${cause.message} Você ainda pode importar um CSV.` : "API Meta indisponível.");
+      } finally {
+        if (!cancelled) setAccountsLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+    // carrega uma vez ao abrir a página
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleAccountChange(value: string) {
+    setAccountId(value);
+    writeStored(STORAGE_ACCOUNT, value);
+    void loadInsights(value, apiPreset, accounts);
+  }
+
+  function handlePresetChange(value: ApiDatePreset) {
+    setApiPreset(value);
+    writeStored(STORAGE_PRESET, value);
+    void loadInsights(accountId, value, accounts);
+  }
+
   async function handleFiles(files?: File[]) {
     if (!files?.length) return;
     setBusy(true);
@@ -353,6 +444,8 @@ export default function Home() {
       }));
       const parsed = combineParsedAdsFiles(parsedFiles);
       setData(parsed);
+      setSource("file");
+      setFetchedAt(null);
       setCampaignFilter("all");
       setPeriod("all");
       setActivePage("overview");
@@ -370,6 +463,7 @@ export default function Home() {
     setCampaignFilter("all");
     setPeriod("all");
     setError("");
+    if (accountId) void loadInsights(accountId, apiPreset, accounts);
   }
 
   function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -388,10 +482,14 @@ export default function Home() {
     }
   }
 
-  const clientName = data?.accountName ?? "Aguardando arquivo da Meta";
+  const isApi = source === "api";
+  const waitingText = isApi ? (apiLoading || accountsLoading ? "Carregando dados da Meta…" : "Aguardando dados da Meta") : "Aguardando arquivo da Meta";
+  const clientName = data?.accountName ?? waitingText;
   const clientDisplayName = data && data.sourceFileNames.length > 1 ? "" : clientName;
-  const clientPeriodText = data ? (data.dateRange ? formatDateRange(data.dateRange) : "Período não informado no arquivo") : "Aguardando arquivo da Meta";
-  const batchSummary = data
+  const clientPeriodText = data ? (data.dateRange ? formatDateRange(data.dateRange) : "Sem veiculação no período") : waitingText;
+  const batchSummary = data && isApi
+    ? `${data.rows.length} linhas diárias · ${uniqueCampaigns(data.rows).length} campanhas${fetchedAt ? ` · atualizado às ${fetchedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}`
+    : data
     ? `${data.sourceFileNames.length} ${data.sourceFileNames.length === 1 ? "arquivo" : "arquivos"} · ${data.sourceAccountNames.length} ${data.sourceAccountNames.length === 1 ? "conta" : "contas"} · ${data.rows.length} linhas · processado localmente`
     : "Nenhum arquivo importado";
   const batchTooltip = data
@@ -433,29 +531,50 @@ export default function Home() {
           <button type="button" className={`sidebar-nav__button${activePage === "sales" ? " is-active" : ""}`} onClick={() => setActivePage("sales")} aria-current={activePage === "sales" ? "page" : undefined}>
             <ShoppingCart size={17} /><span>Vendas</span>
           </button>
-          <button type="button" className={`sidebar-nav__button${activePage === "distribution" ? " is-active" : ""}`} onClick={() => { setActivePage("distribution"); setPeriod("7d"); }} aria-current={activePage === "distribution" ? "page" : undefined}>
+          <button type="button" className={`sidebar-nav__button${activePage === "distribution" ? " is-active" : ""}`} onClick={() => { setActivePage("distribution"); setPeriod("7d"); if (isApi && (apiPreset === "today" || apiPreset === "yesterday" || apiPreset === "last_7d")) handlePresetChange("last_14d"); }} aria-current={activePage === "distribution" ? "page" : undefined}>
             <BarChart3 size={17} /><span>Distribuição</span>
           </button>
         </nav>
         <div className="sidebar-divider" />
-        <button type="button" className="sidebar-upload" onClick={() => fileInput.current?.click()} disabled={busy}>
-          {busy ? <RefreshCw className="spin" size={17} /> : <CloudUpload size={17} />}
-          <span>{busy ? "Lendo arquivos…" : data ? "Trocar arquivos" : "Importar arquivos"}</span>
+        <div className="api-panel" aria-busy={apiLoading}>
+          <span className="sidebar-section-label">API META ADS</span>
+          <label className="api-field">
+            <span>Conta de anúncios</span>
+            <select value={accountId} onChange={(event) => handleAccountChange(event.target.value)} disabled={accountsLoading || apiLoading || !accounts.length}>
+              {!accounts.length && <option value="">{accountsLoading ? "Carregando contas…" : "Nenhuma conta disponível"}</option>}
+              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.status !== 1 ? " (inativa)" : ""}</option>)}
+            </select>
+          </label>
+          <label className="api-field">
+            <span>Período</span>
+            <select value={apiPreset} onChange={(event) => handlePresetChange(event.target.value as ApiDatePreset)} disabled={apiLoading || !accountId}>
+              {API_PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+          <button type="button" className="sidebar-upload" onClick={() => void loadInsights(accountId, apiPreset, accounts)} disabled={apiLoading || !accountId}>
+            {apiLoading ? <RefreshCw className="spin" size={17} /> : <DatabaseZap size={17} />}
+            <span>{apiLoading ? "Buscando na Meta…" : "Atualizar dados"}</span>
+          </button>
+        </div>
+        <button type="button" className="sidebar-secondary" onClick={() => fileInput.current?.click()} disabled={busy}>
+          {busy ? <RefreshCw className="spin" size={13} /> : <CloudUpload size={13} />}
+          <span>{busy ? "Lendo arquivos…" : "Importar CSV/XLSX (opcional)"}</span>
         </button>
         <input ref={fileInput} className="visually-hidden" type="file" accept=".csv,.xlsx,.xls,.tsv" multiple onChange={(event) => void handleFiles(Array.from(event.target.files ?? []))} />
         <div className="sidebar-file" title={batchTooltip}>
-          <span className="sidebar-section-label">{data && data.sourceFileNames.length > 1 ? "LOTE ATIVO" : "ARQUIVO ATIVO"}</span>
-          <strong>{data?.fileName ?? "Nenhum arquivo carregado"}</strong>
+          <span className="sidebar-section-label">{isApi ? "FONTE ATIVA" : data && data.sourceFileNames.length > 1 ? "LOTE ATIVO" : "ARQUIVO ATIVO"}</span>
+          <strong>{data?.fileName ?? (isApi ? waitingText : "Nenhum arquivo carregado")}</strong>
           {data && <span>{batchSummary}</span>}
-          {data && data.sourceAccountNames.length > 1 && <span>Leads e resultados somados entre contas</span>}
-          {data && <button type="button" className="sidebar-clear" onClick={clearFile}><X size={13} /> {data.sourceFileNames.length > 1 ? "Remover lote" : "Remover arquivo"}</button>}
+          {data && !isApi && data.sourceAccountNames.length > 1 && <span>Leads e resultados somados entre contas</span>}
+          {data && !isApi && <button type="button" className="sidebar-clear" onClick={clearFile}><X size={13} /> Voltar para a API</button>}
         </div>
-        <div className="sidebar-footnote"><Check size={13} /> Seus dados ficam neste navegador</div>
+        <div className="sidebar-footnote"><Check size={13} /> {isApi ? "Token protegido no servidor" : "Arquivo lido neste navegador"}</div>
       </aside>
 
       {dragging && <div className="drop-overlay"><CloudUpload size={27} />Solte um ou mais arquivos CSV ou Excel para consolidar</div>}
 
       <main className="workspace">
+        {apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
         {error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
         {activePage === "distribution" ? (
           <DistributionPage
@@ -496,12 +615,12 @@ export default function Home() {
                     <span className="heading-icon heading-icon--blue"><Activity size={17} /></span>
                   </div>
                   <strong className={`spend-total${spendIsLong ? " spend-total--compact" : ""}`}>{spendText}</strong>
-                  <div className="spend-meta"><span className="status-dot" />{data ? `${periodLabel} · valores somados` : "Aguardando arquivo de dados"}</div>
+                  <div className="spend-meta"><span className="status-dot" />{data ? `${periodLabel} · valores somados` : waitingText}</div>
                 </article>
                 <div className={`right-metrics${isSalesPage ? " right-metrics--sales" : " right-metrics--overview"}`}>
                   {isSalesPage ? (
                     <>
-                      <MetricCard label="Compra" value={formatCount(metrics.purchases)} helper="Compras identificadas no arquivo" icon={<ShoppingCart size={15} />} />
+                      <MetricCard label="Compra" value={formatCount(metrics.purchases)} helper={isApi ? "Compras registradas pela Meta" : "Compras identificadas no arquivo"} icon={<ShoppingCart size={15} />} />
                       <MetricCard label="Custo por Compra" value={formatCurrency(metrics.costPerPurchase)} helper="Investimento ÷ compras" icon={<CircleHelp size={15} />} />
                       <MetricCard label="Vendas via Meta" value={formatCurrency(metrics.revenue)} helper="Valor de conversão de compras" icon={<CircleDollarSign size={15} />} />
                       <MetricCard label="ROAS Meta" value={roasText} helper="Vendas via Meta ÷ investimento" icon={<TrendingUp size={15} />} />
@@ -531,7 +650,7 @@ export default function Home() {
             </section>
             <div className="detail-page__intro">
               <div><span className="eyebrow">DETALHAMENTO</span><h2>Desempenho por campanha</h2><p>Compare investimento, resultados e custo por campanha no período selecionado.</p></div>
-              <span className="period-note"><span className="status-dot" />{data ? formatDateRange(rowsDateRange(filteredRows) ?? data.dateRange) : "Aguardando arquivo"}</span>
+              <span className="period-note"><span className="status-dot" />{data ? formatDateRange(rowsDateRange(filteredRows) ?? data.dateRange) : waitingText}</span>
             </div>
             <div className="detail-layout">
               <article className="panel detail-table-panel">
@@ -543,7 +662,7 @@ export default function Home() {
                 <SpendBars rows={campaignMetrics} />
               </article>
             </div>
-            {data && data.missing.length > 0 && <div className="missing-note detail-missing"><Info size={15} /><span>Colunas não identificadas: {data.missing.join(", ")}.</span></div>}
+            {data && data.missing.length > 0 && <div className="missing-note detail-missing"><Info size={15} /><span>{isApi ? "Métricas sem dados no período" : "Colunas não identificadas"}: {data.missing.join(", ")}.</span></div>}
           </section>
         )}
       </main>
