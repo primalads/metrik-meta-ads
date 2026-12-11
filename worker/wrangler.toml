@@ -1,0 +1,13 @@
+name = "metrik-meta-insights"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Opcional: restringe as contas liberadas (vazio = todas que o token enxerga)
+META_AD_ACCOUNT_ID = ""
+ALLOWED_ORIGINS = "https://primalads.github.io,http://localhost:5173"
+GRAPH_VERSION = "v21.0"
+
+# O token NÃO fica aqui. Cadastre como segredo:
+#   npx wrangler secret put META_ACCESS_TOKEN
+# ou no painel Cloudflare: Workers > metrik-meta-insights > Settings > Variables and Secrets

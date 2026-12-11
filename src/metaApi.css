@@ -1,0 +1,17 @@
+
+/* API Meta (seletores da barra lateral) */
+.api-panel { display: flex; flex-direction: column; gap: 8px; }
+.api-panel .sidebar-section-label { padding: 2px 8px 0; }
+.api-field { display: flex; flex-direction: column; gap: 4px; padding: 0 2px; }
+.api-field > span { color: #7f8ba1; font-size: 9px; font-weight: 600; }
+.api-field select { width: 100%; min-height: 34px; padding: 0 9px; color: #253149; background: #f6f8fb; border: 1px solid #dfe6f0; border-radius: 8px; font-size: 10px; font-weight: 600; }
+.api-field select:disabled { opacity: .6; }
+.sidebar-upload:disabled { opacity: .65; cursor: progress; }
+.sidebar-secondary { width: fit-content; padding: 4px 8px; display: inline-flex; align-items: center; gap: 6px; color: #6e7b91; background: transparent; border: 0; font-size: 9px; font-weight: 600; }
+.sidebar-secondary:hover:not(:disabled) { color: #0866ff; }
+.loading-banner { margin: 8px 14px 0; padding: 9px 12px; display: flex; align-items: center; gap: 8px; color: #0b4fc4; background: #eef4ff; border: 1px solid #cfe0ff; border-radius: 8px; font-size: 11px; }
+@media (max-width: 900px) {
+  .api-panel { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+  .api-panel .sidebar-section-label { display: none; }
+  .api-field { flex: 1 1 140px; }
+}
