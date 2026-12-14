@@ -20,18 +20,44 @@
 .api-dates legend { padding: 0 0 4px; color: #647189; font-size: 11px; font-weight: 600; }
 .api-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .api-presets button { min-height: 30px; padding: 3px 4px; border: 1px solid #dfe6f0; border-radius: 7px; background: #f6f8fb; color: #253149; font-size: 10px; font-weight: 600; }
-.api-presets button:hover:not(:disabled), .api-presets button[aria-pressed="true"], .api-presets button[aria-expanded="true"] { border-color: #8bb5ff; background: #eaf2ff; color: #08499f; }
-.api-presets button:focus-visible, .api-range input:focus-visible { outline: 2px solid #0866ff; outline-offset: 2px; }
+.api-presets button:hover:not(:disabled), .api-presets button[aria-pressed="true"], .api-presets button[data-selected="true"] { border-color: #8bb5ff; background: #eaf2ff; color: #08499f; }
+.api-presets button:focus-visible, .api-date-dialog :is(input,button):focus-visible { outline: 2px solid #0866ff; outline-offset: 2px; }
 .api-presets .api-custom-trigger { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 34px; text-align: left; }
 .api-custom-trigger svg { flex-shrink: 0; }
 .api-custom-trigger small { display: block; font-size: 9px; }
-.api-range { display: grid; gap: 6px; padding: 7px; border: 1px solid #cfe0ff; border-radius: 8px; }
-.api-range .api-field > span { font-size: 11px; color: #526176; }
-.api-range input::-webkit-calendar-picker-indicator { cursor: pointer; }
-.api-range input { width: 100%; min-width: 0; min-height: 34px; padding: 0 6px; color: #253149; background: #f6f8fb; border: 1px solid #dfe6f0; border-radius: 8px; font-size: 12px; }
-.api-range .sidebar-secondary { min-height: 30px; color: #08499f; background: #eaf2ff; border-radius: 7px; }
+
 .api-filter-error { margin: 0; color: #9f2821; font-size: 11px; }
 .api-panel .sidebar-secondary { font-size: 11px; }
 @media (max-width: 900px) {
-  .api-dates, .api-range { flex: 1 1 200px; }
+  .api-dates { flex: 1 1 200px; }
+}
+
+.api-date-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(100% - 2rem, 31rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid #dfe6f0;
+  border-radius: 14px;
+  background: #fff;
+  color: #253149;
+  box-shadow: 0 18px 60px rgba(24, 38, 64, .24);
+}
+.api-date-dialog::backdrop { background: rgba(24, 38, 64, .45); }
+.api-date-dialog form { display: grid; gap: 16px; }
+.api-date-dialog h2 { margin: 0; font-size: 1.2rem; font-weight: 750; }
+.api-dialog-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.api-dialog-dates label { display: grid; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 600; }
+.api-dialog-dates input { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #c7d4e5; border-radius: 8px; background: #f6f8fb; color: inherit; font-size: 1rem; }
+.api-dialog-dates input::-webkit-calendar-picker-indicator { cursor: pointer; }
+.api-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.api-dialog-actions button { min-height: 42px; padding: 0 12px; border: 1px solid #c7d4e5; border-radius: 8px; background: #fff; font-size: .875rem; font-weight: 650; }
+.api-dialog-actions button[type="submit"] { color: #fff; background: #0754cf; border-color: #0754cf; }
+.api-dialog-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.api-date-dialog .api-filter-error { font-size: .875rem; }
+@media (max-width: 440px) {
+  .api-dialog-dates { grid-template-columns: 1fr; }
 }

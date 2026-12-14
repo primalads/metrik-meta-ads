@@ -355,6 +355,7 @@ function SpendBars({ rows }: { rows: ReturnType<typeof aggregateCampaigns> }) {
 
 export default function Home() {
   const fileInput = useRef<HTMLInputElement>(null);
+  const customDateDialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<ParsedAdsFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -367,8 +368,8 @@ export default function Home() {
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
   const [apiDates, setApiDates] = useState<ApiDateSelection>(restoreApiDates);
-  const [customOpen, setCustomOpen] = useState(typeof apiDates !== "string");
-  const [draftRange, setDraftRange] = useState<ApiDateRange>(() => {
+  const [dateError, setDateError] = useState("");
+  const [lastCustomRange, setLastCustomRange] = useState<ApiDateRange>(() => {
     const [since = "", until = ""] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
     return { since, until };
   });
@@ -467,21 +468,36 @@ export default function Home() {
   }
 
   function handlePresetChange(value: ApiDatePreset, compareWeek = false) {
-    setCustomOpen(false);
     setApiDates(value);
     setPeriod(compareWeek ? "7d" : "all");
     writeStored(STORAGE_PRESET, value);
     void loadInsights(accountId, value, accounts);
   }
 
+  function openCustomDates() {
+    const dialog = customDateDialog.current;
+    if (!dialog || dialog.open) return;
+    setDateError("");
+    dialog.querySelector("form")?.reset();
+    dialog.showModal();
+  }
+
   function applyCustomDates(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!isValidApiDateRange(draftRange)) return;
-    setApiDates(draftRange);
+    if (!accountId || apiLoading) return;
+    const fields = new FormData(event.currentTarget);
+    const range = { since: String(fields.get("since") ?? ""), until: String(fields.get("until") ?? "") };
+    if (!isValidApiDateRange(range)) {
+      setDateError("A data inicial deve ser igual ou anterior à data final.");
+      return;
+    }
+    setLastCustomRange(range);
+    setApiDates(range);
     setPeriod("all");
-    writeStored(STORAGE_CUSTOM_RANGE, `${draftRange.since}/${draftRange.until}`);
+    writeStored(STORAGE_CUSTOM_RANGE, `${range.since}/${range.until}`);
     writeStored(STORAGE_PRESET, "custom");
-    void loadInsights(accountId, draftRange, accounts);
+    customDateDialog.current?.close();
+    void loadInsights(accountId, range, accounts);
   }
 
   function handleCampaignChange(value: string) {
@@ -637,25 +653,18 @@ export default function Home() {
               {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.status !== 1 ? " (inativa)" : ""}</option>)}
             </select>
           </label>
-          <fieldset className="api-dates" disabled={apiLoading || !accountId}>
+          <fieldset className="api-dates">
             <legend>Período</legend>
             <div className="api-presets">
               {API_PERIOD_OPTIONS.map(({ value, label }) => (
-                <button key={value} type="button" aria-pressed={!customOpen && apiDates === value} onClick={() => handlePresetChange(value)}>{label}</button>
+                <button key={value} type="button" aria-pressed={apiDates === value} disabled={apiLoading || !accountId} onClick={() => handlePresetChange(value)}>{label}</button>
               ))}
-              <button type="button" className="api-custom-trigger" aria-expanded={customOpen} aria-controls={customOpen ? "api-custom-range" : undefined} onClick={() => setCustomOpen((open) => !open)}>
+              <button type="button" className="api-custom-trigger" aria-haspopup="dialog" aria-controls="api-custom-range" data-selected={typeof apiDates !== "string"} onClick={openCustomDates}>
                 <CalendarDays size={13} aria-hidden="true" />
                 <span>Personalizado <small>Escolher datas</small></span>
               </button>
             </div>
           </fieldset>
-          {customOpen && (
-            <form id="api-custom-range" className="api-range" aria-label="Escolher datas do relatório" onSubmit={applyCustomDates}>
-              <label className="api-field"><span>Data inicial</span><input type="date" required value={draftRange.since} max={draftRange.until || undefined} onChange={(event) => setDraftRange({ ...draftRange, since: event.target.value })} /></label>
-              <label className="api-field"><span>Data final</span><input type="date" required value={draftRange.until} min={draftRange.since || undefined} onChange={(event) => setDraftRange({ ...draftRange, until: event.target.value })} /></label>
-              <button type="submit" className="sidebar-secondary" disabled={apiLoading || !accountId || !isValidApiDateRange(draftRange)}>Aplicar período</button>
-            </form>
-          )}
           {isApi && (
             <div className="api-field">
               {audienceData ? (
@@ -789,6 +798,21 @@ export default function Home() {
           </section>
         )}
       </main>
+
+      <dialog ref={customDateDialog} id="api-custom-range" className="api-date-dialog" aria-labelledby="api-custom-range-title">
+        <form onSubmit={applyCustomDates} onChange={() => { if (dateError) setDateError(""); }}>
+          <h2 id="api-custom-range-title">Período personalizado</h2>
+          <div className="api-dialog-dates">
+            <label><span>Data inicial</span><input type="date" name="since" defaultValue={lastCustomRange.since} required /></label>
+            <label><span>Data final</span><input type="date" name="until" defaultValue={lastCustomRange.until} required /></label>
+          </div>
+          {dateError && <p className="api-filter-error" role="alert">{dateError}</p>}
+          <div className="api-dialog-actions">
+            <button type="button" onClick={() => customDateDialog.current?.close()}>Cancelar</button>
+            <button type="submit" disabled={apiLoading || !accountId}>{apiLoading ? "Carregando dados…" : "Aplicar período"}</button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }
