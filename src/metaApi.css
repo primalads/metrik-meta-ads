@@ -22,7 +22,12 @@
 .api-presets button { min-height: 30px; padding: 3px 4px; border: 1px solid #dfe6f0; border-radius: 7px; background: #f6f8fb; color: #253149; font-size: 10px; font-weight: 600; }
 .api-presets button:hover:not(:disabled), .api-presets button[aria-pressed="true"], .api-presets button[aria-expanded="true"] { border-color: #8bb5ff; background: #eaf2ff; color: #08499f; }
 .api-presets button:focus-visible, .api-range input:focus-visible { outline: 2px solid #0866ff; outline-offset: 2px; }
-.api-range { display: grid; gap: 5px; }
+.api-presets .api-custom-trigger { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 34px; text-align: left; }
+.api-custom-trigger svg { flex-shrink: 0; }
+.api-custom-trigger small { display: block; font-size: 9px; }
+.api-range { display: grid; gap: 6px; padding: 7px; border: 1px solid #cfe0ff; border-radius: 8px; }
+.api-range .api-field > span { font-size: 11px; color: #526176; }
+.api-range input::-webkit-calendar-picker-indicator { cursor: pointer; }
 .api-range input { width: 100%; min-width: 0; min-height: 34px; padding: 0 6px; color: #253149; background: #f6f8fb; border: 1px solid #dfe6f0; border-radius: 8px; font-size: 12px; }
 .api-range .sidebar-secondary { min-height: 30px; color: #08499f; background: #eaf2ff; border-radius: 7px; }
 .api-filter-error { margin: 0; color: #9f2821; font-size: 11px; }

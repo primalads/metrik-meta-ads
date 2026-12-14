@@ -643,11 +643,14 @@ export default function Home() {
               {API_PERIOD_OPTIONS.map(({ value, label }) => (
                 <button key={value} type="button" aria-pressed={!customOpen && apiDates === value} onClick={() => handlePresetChange(value)}>{label}</button>
               ))}
-              <button type="button" aria-expanded={customOpen} onClick={() => setCustomOpen((open) => !open)}>Personalizado</button>
+              <button type="button" className="api-custom-trigger" aria-expanded={customOpen} aria-controls={customOpen ? "api-custom-range" : undefined} onClick={() => setCustomOpen((open) => !open)}>
+                <CalendarDays size={13} aria-hidden="true" />
+                <span>Personalizado <small>Escolher datas</small></span>
+              </button>
             </div>
           </fieldset>
           {customOpen && (
-            <form className="api-range" onSubmit={applyCustomDates}>
+            <form id="api-custom-range" className="api-range" aria-label="Escolher datas do relatório" onSubmit={applyCustomDates}>
               <label className="api-field"><span>Data inicial</span><input type="date" required value={draftRange.since} max={draftRange.until || undefined} onChange={(event) => setDraftRange({ ...draftRange, since: event.target.value })} /></label>
               <label className="api-field"><span>Data final</span><input type="date" required value={draftRange.until} min={draftRange.since || undefined} onChange={(event) => setDraftRange({ ...draftRange, until: event.target.value })} /></label>
               <button type="submit" className="sidebar-secondary" disabled={apiLoading || !accountId || !isValidApiDateRange(draftRange)}>Aplicar período</button>
