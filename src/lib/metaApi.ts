@@ -21,6 +21,39 @@ export const API_PERIOD_OPTIONS = [
 
 export type ApiDatePreset = (typeof API_PERIOD_OPTIONS)[number]["value"];
 
+export interface ApiDateRange {
+  since: string;
+  until: string;
+}
+
+export type ApiDateSelection = ApiDatePreset | ApiDateRange;
+type InsightsLevel = "campaign" | "adset";
+
+export function isValidApiDateRange({ since, until }: ApiDateRange): boolean {
+  const isDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + "T00:00:00Z");
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  return isDate(since) && isDate(until) && since <= until;
+}
+
+export function insightsSearchParams(account: string, selection: ApiDateSelection, level: InsightsLevel): URLSearchParams {
+  const params = new URLSearchParams({ account });
+  if (typeof selection === "string") {
+    params.set("date_preset", selection);
+  } else {
+    if (!isValidApiDateRange(selection)) throw new Error("Informe datas válidas com o início igual ou anterior ao fim.");
+    params.set("since", selection.since);
+    params.set("until", selection.until);
+  }
+  if (level === "adset") params.set("level", level);
+  return params;
+}
+
+type MetaAdRow = AdRow & { adSet?: { id: string; name: string } };
+type MetaParsedFile = Omit<ParsedAdsFile, "rows"> & { rows: MetaAdRow[] };
+
 export interface MetaAccount {
   id: string;
   name: string;
@@ -39,6 +72,8 @@ export interface MetaInsightRow {
   account_name?: string;
   campaign_id?: string;
   campaign_name?: string;
+  adset_id?: string;
+  adset_name?: string;
   objective?: string;
   date_start?: string;
   date_stop?: string;
@@ -58,6 +93,7 @@ export interface MetaInsightRow {
 export interface MetaInsightsResponse {
   account: string;
   datePreset?: string;
+  level?: InsightsLevel;
   timeRange?: { since: string; until: string };
   fetchedAt: string;
   rows: MetaInsightRow[];
@@ -108,13 +144,14 @@ function parseIsoDay(value: string | undefined): Date | undefined {
 }
 
 /** Converte uma linha da Graph API no AdRow que o parser de CSV produz. */
-export function insightToAdRow(row: MetaInsightRow, id: number): AdRow {
+export function insightToAdRow(row: MetaInsightRow, id: number): MetaAdRow {
   const forms = pickAction(row.actions, ACTION_MAP.forms);
   const registrations = pickAction(row.actions, ACTION_MAP.completeRegistrations);
   const pixelLeads = pickAction(row.actions, ACTION_MAP.leads);
   return {
     id,
     campaign: row.campaign_name?.trim() || "Campanha sem nome",
+    ...(row.adset_id ? { adSet: { id: row.adset_id, name: row.adset_name?.trim() || row.adset_id } } : {}),
     date: parseIsoDay(row.date_start),
     spend: toNumber(row.spend),
     impressions: toNumber(row.impressions),
@@ -180,7 +217,7 @@ export function periodLabel(preset: string | undefined): string {
 }
 
 /** Converte a resposta inteira no ParsedAdsFile usado pelo painel. */
-export function insightsToParsedFile(response: MetaInsightsResponse, account?: MetaAccount): ParsedAdsFile {
+export function insightsToParsedFile(response: MetaInsightsResponse, account?: MetaAccount): MetaParsedFile {
   const rows = response.rows
     .map((row, index) => insightToAdRow(row, index))
     .filter((row) => [row.spend, row.impressions, row.clicks, row.forms, row.leads, row.conversations, row.contacts, row.purchases].some((value) => value !== undefined));
@@ -241,8 +278,12 @@ export async function fetchMetaAccounts(): Promise<MetaAccount[]> {
   return body.accounts ?? [];
 }
 
-export async function fetchMetaInsights(account: string, preset: ApiDatePreset): Promise<MetaInsightsResponse> {
-  const params = new URLSearchParams({ account, date_preset: preset });
+export async function fetchMetaInsights(account: string, selection: ApiDateSelection, level: InsightsLevel = "campaign"): Promise<MetaInsightsResponse> {
+  const params = insightsSearchParams(account, selection, level);
   const response = await fetchWithTimeout(`${META_API_BASE}/api/meta-insights?${params}`);
-  return readJson<MetaInsightsResponse>(response);
+  const insights = await readJson<MetaInsightsResponse>(response);
+  if (level === "adset" && insights.level !== "adset") {
+    throw new Error("O filtro de público aguarda a atualização da API do painel.");
+  }
+  return insights;
 }

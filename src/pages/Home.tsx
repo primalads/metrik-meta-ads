@@ -49,13 +49,18 @@ import {
   fetchMetaAccounts,
   fetchMetaInsights,
   insightsToParsedFile,
+  isValidApiDateRange,
+  periodLabel as apiPeriodLabel,
   type ApiDatePreset,
+  type ApiDateRange,
+  type ApiDateSelection,
   type MetaAccount,
 } from "@/lib/metaApi";
 import "@/metaApi.css";
 
 const STORAGE_ACCOUNT = "metrik.account";
 const STORAGE_PRESET = "metrik.preset";
+const STORAGE_CUSTOM_RANGE = "metrik.customRange";
 
 function readStored(key: string): string | null {
   try { return window.localStorage.getItem(key); } catch { return null; }
@@ -63,6 +68,20 @@ function readStored(key: string): string | null {
 
 function writeStored(key: string, value: string) {
   try { window.localStorage.setItem(key, value); } catch { /* armazenamento indisponível */ }
+}
+
+function restoreApiDates(): ApiDateSelection {
+  const preset = readStored(STORAGE_PRESET);
+  if (preset === "custom") {
+    const [since, until] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
+    if (since && until && isValidApiDateRange({ since, until })) return { since, until };
+  }
+  return API_PERIOD_OPTIONS.find((option) => option.value === preset)?.value ?? "last_30d";
+}
+
+function formatApiRange({ since, until }: ApiDateRange): string {
+  const format = (value: string) => value.split("-").reverse().join("/");
+  return since === until ? format(since) : `${format(since)} a ${format(until)}`;
 }
 
 const PERIOD_OPTIONS = [
@@ -137,6 +156,7 @@ function SemiGauge({ value }: { value?: number }) {
 function MetaToolbar({
   title,
   data,
+  hidePeriod = false,
   period,
   onPeriodChange,
   campaignFilter,
@@ -145,6 +165,7 @@ function MetaToolbar({
 }: {
   title: string;
   data: ParsedAdsFile | null;
+  hidePeriod?: boolean;
   period: PeriodFilter;
   onPeriodChange: (value: PeriodFilter) => void;
   campaignFilter: string;
@@ -160,14 +181,14 @@ function MetaToolbar({
         <div><span className="brand-kicker">PAINEL DE PERFORMANCE</span><h1>Meta Ads <span>·</span> {title}</h1></div>
       </div>
       <div className="topbar-controls">
-        <label className="filter-control" title="Filtrar o período localmente">
+        {!hidePeriod && <label className="filter-control" title="Filtrar o período localmente">
           <CalendarDays size={16} />
           <select value={period} onChange={(event) => onPeriodChange(event.target.value as PeriodFilter)} aria-label="Filtrar período" disabled={!data?.dateRange}>
             {PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
           <span className="filter-capture-label" aria-hidden="true">{periodText}</span>
           <ChevronDown className="select-chevron" size={14} />
-        </label>
+        </label>}
         <label className="filter-control campaign-filter" title="Filtrar campanha localmente">
           <Target size={16} />
           <select value={campaignFilter} onChange={(event) => onCampaignChange(event.target.value)} aria-label="Filtrar campanha" disabled={!data}>
@@ -345,45 +366,67 @@ export default function Home() {
   const [source, setSource] = useState<"api" | "file">("api");
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
-  const [apiPreset, setApiPreset] = useState<ApiDatePreset>(() => {
-    const stored = readStored(STORAGE_PRESET);
-    return API_PERIOD_OPTIONS.some((option) => option.value === stored) ? stored as ApiDatePreset : "last_30d";
+  const [apiDates, setApiDates] = useState<ApiDateSelection>(restoreApiDates);
+  const [customOpen, setCustomOpen] = useState(typeof apiDates !== "string");
+  const [draftRange, setDraftRange] = useState<ApiDateRange>(() => {
+    const [since = "", until = ""] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
+    return { since, until };
   });
+  const [loadedQuery, setLoadedQuery] = useState<{ account: string; dates: ApiDateSelection } | null>(null);
+  const [audienceData, setAudienceData] = useState<ReturnType<typeof insightsToParsedFile> | null>(null);
+  const [audienceId, setAudienceId] = useState("");
+  const [audienceLoading, setAudienceLoading] = useState(false);
+  const [audienceError, setAudienceError] = useState("");
   const [apiLoading, setApiLoading] = useState(false);
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const requestId = useRef(0);
 
+  const audienceOptions = useMemo(() => {
+    const choices = new Map<string, string>();
+    for (const row of audienceData?.rows ?? []) {
+      if (!row.adSet || (campaignFilter !== "all" && row.campaign !== campaignFilter)) continue;
+      const label = campaignFilter === "all" ? `${row.adSet.name} · ${row.campaign}` : row.adSet.name;
+      choices.set(row.adSet.id, label);
+    }
+    return [...choices].sort(([, first], [, second]) => first.localeCompare(second, "pt-BR"));
+  }, [audienceData, campaignFilter]);
+  const rowsForAudience = useMemo(() => audienceId
+    ? (audienceData?.rows ?? []).filter((row) => row.adSet?.id === audienceId)
+    : data?.rows ?? [], [audienceData, audienceId, data]);
   const filteredRows = useMemo(() => {
-    if (!data) return [];
-    const periodRows = filterRowsByPeriod(data.rows, period);
+    const periodRows = filterRowsByPeriod(rowsForAudience, period);
     return campaignFilter === "all" ? periodRows : periodRows.filter((row) => row.campaign === campaignFilter);
-  }, [data, period, campaignFilter]);
+  }, [rowsForAudience, period, campaignFilter]);
   const metrics: AggregateMetrics = useMemo(() => aggregateMetrics(filteredRows), [filteredRows]);
   const previousMetrics = useMemo<AggregateMetrics | undefined>(() => {
     if (!data || period !== "7d") return undefined;
-    const comparison = splitWeeklyComparison(data.rows);
+    const comparison = splitWeeklyComparison(rowsForAudience);
     if (!comparison || !comparison.current.length || !comparison.previous.length) return undefined;
     const previousRows = campaignFilter === "all" ? comparison.previous : comparison.previous.filter((row) => row.campaign === campaignFilter);
     return aggregateMetrics(previousRows);
-  }, [data, period, campaignFilter]);
+  }, [data, rowsForAudience, period, campaignFilter]);
   const campaignMetrics = useMemo(() => aggregateCampaigns(filteredRows), [filteredRows]);
   const campaigns = useMemo(() => data ? uniqueCampaigns(data.rows) : [], [data]);
 
-  const loadInsights = useCallback(async (account: string, preset: ApiDatePreset, accountList: MetaAccount[]) => {
+  const loadInsights = useCallback(async (account: string, dates: ApiDateSelection, accountList: MetaAccount[]) => {
     if (!account) return;
     const current = ++requestId.current;
     setApiLoading(true);
+    setAudienceLoading(false);
+    setAudienceError("");
     setError("");
     try {
-      const response = await fetchMetaInsights(account, preset);
+      const response = await fetchMetaInsights(account, dates);
       if (current !== requestId.current) return;
       const parsed = insightsToParsedFile(response, accountList.find((item) => item.id === account));
       setData(parsed);
       setSource("api");
       setFetchedAt(new Date(response.fetchedAt));
       setCampaignFilter("all");
-      setPeriod((value) => (value === "7d" && (preset === "last_14d" || preset === "last_30d" || preset === "this_month" || preset === "last_month") ? value : "all"));
+      setLoadedQuery({ account, dates });
+      setAudienceData(null);
+      setAudienceId("");
       if (!parsed.rows.length) setError("A Meta não retornou dados de veiculação para essa conta no período escolhido.");
     } catch (cause) {
       if (current !== requestId.current) return;
@@ -404,7 +447,7 @@ export default function Home() {
         const stored = readStored(STORAGE_ACCOUNT);
         const initial = list.find((item) => item.id === stored)?.id ?? list.find((item) => item.status === 1)?.id ?? list[0]?.id ?? "";
         setAccountId(initial);
-        if (initial) void loadInsights(initial, apiPreset, list);
+        if (initial) void loadInsights(initial, apiDates, list);
         else setError("Nenhuma conta de anúncios liberada para o token. Atribua contas ao usuário do sistema no Gerenciador de Negócios.");
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? `API Meta indisponível: ${cause.message} Você ainda pode importar um CSV.` : "API Meta indisponível.");
@@ -420,13 +463,47 @@ export default function Home() {
   function handleAccountChange(value: string) {
     setAccountId(value);
     writeStored(STORAGE_ACCOUNT, value);
-    void loadInsights(value, apiPreset, accounts);
+    void loadInsights(value, apiDates, accounts);
   }
 
-  function handlePresetChange(value: ApiDatePreset) {
-    setApiPreset(value);
+  function handlePresetChange(value: ApiDatePreset, compareWeek = false) {
+    setCustomOpen(false);
+    setApiDates(value);
+    setPeriod(compareWeek ? "7d" : "all");
     writeStored(STORAGE_PRESET, value);
     void loadInsights(accountId, value, accounts);
+  }
+
+  function applyCustomDates(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isValidApiDateRange(draftRange)) return;
+    setApiDates(draftRange);
+    setPeriod("all");
+    writeStored(STORAGE_CUSTOM_RANGE, `${draftRange.since}/${draftRange.until}`);
+    writeStored(STORAGE_PRESET, "custom");
+    void loadInsights(accountId, draftRange, accounts);
+  }
+
+  function handleCampaignChange(value: string) {
+    setCampaignFilter(value);
+    setAudienceId("");
+  }
+
+  async function loadAudiences() {
+    if (!loadedQuery) return;
+    const current = requestId.current;
+    setAudienceError("");
+    setAudienceLoading(true);
+    try {
+      const response = await fetchMetaInsights(loadedQuery.account, loadedQuery.dates, "adset");
+      if (current === requestId.current) setAudienceData(insightsToParsedFile(response));
+    } catch (cause) {
+      if (current === requestId.current) {
+        setAudienceError(cause instanceof Error ? cause.message : "Não consegui carregar os públicos.");
+      }
+    } finally {
+      if (current === requestId.current) setAudienceLoading(false);
+    }
   }
 
   async function handleFiles(files?: File[]) {
@@ -443,6 +520,13 @@ export default function Home() {
         }
       }));
       const parsed = combineParsedAdsFiles(parsedFiles);
+      requestId.current += 1;
+      setApiLoading(false);
+      setLoadedQuery(null);
+      setAudienceData(null);
+      setAudienceId("");
+      setAudienceLoading(false);
+      setAudienceError("");
       setData(parsed);
       setSource("file");
       setFetchedAt(null);
@@ -463,7 +547,7 @@ export default function Home() {
     setCampaignFilter("all");
     setPeriod("all");
     setError("");
-    if (accountId) void loadInsights(accountId, apiPreset, accounts);
+    if (accountId) void loadInsights(accountId, apiDates, accounts);
   }
 
   function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -486,7 +570,14 @@ export default function Home() {
   const waitingText = isApi ? (apiLoading || accountsLoading ? "Carregando dados da Meta…" : "Aguardando dados da Meta") : "Aguardando arquivo da Meta";
   const clientName = data?.accountName ?? waitingText;
   const clientDisplayName = data && data.sourceFileNames.length > 1 ? "" : clientName;
-  const clientPeriodText = data ? (data.dateRange ? formatDateRange(data.dateRange) : "Sem veiculação no período") : waitingText;
+  const appliedDates = loadedQuery?.dates;
+  const appliedDateLabel = isApi && appliedDates && period === "all"
+    ? (typeof appliedDates === "string" ? apiPeriodLabel(appliedDates) : formatApiRange(appliedDates))
+    : undefined;
+  const shownRange = period === "all" ? data?.dateRange : rowsDateRange(filteredRows);
+  const clientPeriodText = appliedDateLabel && typeof appliedDates === "object"
+    ? appliedDateLabel
+    : data ? (shownRange ? formatDateRange(shownRange) : "Sem veiculação no período") : waitingText;
   const batchSummary = data && isApi
     ? `${data.rows.length} linhas diárias · ${uniqueCampaigns(data.rows).length} campanhas${fetchedAt ? ` · atualizado às ${fetchedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}`
     : data
@@ -501,10 +592,11 @@ export default function Home() {
   const roasText = metrics.roas === undefined ? "—" : `${formatRatio(metrics.roas)}x`;
   const toolbarProps = {
     data,
+    hidePeriod: isApi,
     period,
     onPeriodChange: setPeriod,
     campaignFilter,
-    onCampaignChange: setCampaignFilter,
+    onCampaignChange: handleCampaignChange,
     campaigns,
   };
 
@@ -531,7 +623,7 @@ export default function Home() {
           <button type="button" className={`sidebar-nav__button${activePage === "sales" ? " is-active" : ""}`} onClick={() => setActivePage("sales")} aria-current={activePage === "sales" ? "page" : undefined}>
             <ShoppingCart size={17} /><span>Vendas</span>
           </button>
-          <button type="button" className={`sidebar-nav__button${activePage === "distribution" ? " is-active" : ""}`} onClick={() => { setActivePage("distribution"); setPeriod("7d"); if (isApi && (apiPreset === "today" || apiPreset === "yesterday" || apiPreset === "last_7d")) handlePresetChange("last_14d"); }} aria-current={activePage === "distribution" ? "page" : undefined}>
+          <button type="button" className={`sidebar-nav__button${activePage === "distribution" ? " is-active" : ""}`} onClick={() => { setActivePage("distribution"); setPeriod(isApi && typeof apiDates === "object" ? "all" : "7d"); if (isApi && (apiDates === "today" || apiDates === "yesterday" || apiDates === "last_7d")) handlePresetChange("last_14d", true); }} aria-current={activePage === "distribution" ? "page" : undefined}>
             <BarChart3 size={17} /><span>Distribuição</span>
           </button>
         </nav>
@@ -545,13 +637,41 @@ export default function Home() {
               {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.status !== 1 ? " (inativa)" : ""}</option>)}
             </select>
           </label>
-          <label className="api-field">
-            <span>Período</span>
-            <select value={apiPreset} onChange={(event) => handlePresetChange(event.target.value as ApiDatePreset)} disabled={apiLoading || !accountId}>
-              {API_PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </label>
-          <button type="button" className="sidebar-upload" onClick={() => void loadInsights(accountId, apiPreset, accounts)} disabled={apiLoading || !accountId}>
+          <fieldset className="api-dates" disabled={apiLoading || !accountId}>
+            <legend>Período</legend>
+            <div className="api-presets">
+              {API_PERIOD_OPTIONS.map(({ value, label }) => (
+                <button key={value} type="button" aria-pressed={!customOpen && apiDates === value} onClick={() => handlePresetChange(value)}>{label}</button>
+              ))}
+              <button type="button" aria-expanded={customOpen} onClick={() => setCustomOpen((open) => !open)}>Personalizado</button>
+            </div>
+          </fieldset>
+          {customOpen && (
+            <form className="api-range" onSubmit={applyCustomDates}>
+              <label className="api-field"><span>Data inicial</span><input type="date" required value={draftRange.since} max={draftRange.until || undefined} onChange={(event) => setDraftRange({ ...draftRange, since: event.target.value })} /></label>
+              <label className="api-field"><span>Data final</span><input type="date" required value={draftRange.until} min={draftRange.since || undefined} onChange={(event) => setDraftRange({ ...draftRange, until: event.target.value })} /></label>
+              <button type="submit" className="sidebar-secondary" disabled={apiLoading || !accountId || !isValidApiDateRange(draftRange)}>Aplicar período</button>
+            </form>
+          )}
+          {isApi && (
+            <div className="api-field">
+              {audienceData ? (
+                <label className="api-field">
+                  <span>Público · conjunto de anúncios</span>
+                  <select value={audienceId} onChange={(event) => setAudienceId(event.target.value)} disabled={apiLoading || !audienceOptions.length}>
+                    <option value="">{audienceOptions.length ? "Todos os públicos" : "Nenhum conjunto com entrega"}</option>
+                    {audienceOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <button type="button" className="sidebar-secondary" disabled={!loadedQuery || apiLoading || audienceLoading} onClick={() => void loadAudiences()}>
+                  <Users size={14} />{audienceLoading ? "Carregando públicos…" : "Carregar públicos"}
+                </button>
+              )}
+              {audienceError && <p className="api-filter-error" role="alert">{audienceError}</p>}
+            </div>
+          )}
+          <button type="button" className="sidebar-upload" onClick={() => void loadInsights(accountId, apiDates, accounts)} disabled={apiLoading || !accountId}>
             {apiLoading ? <RefreshCw className="spin" size={17} /> : <DatabaseZap size={17} />}
             <span>{apiLoading ? "Buscando na Meta…" : "Atualizar dados"}</span>
           </button>
@@ -582,7 +702,7 @@ export default function Home() {
             period={period}
             onPeriodChange={setPeriod}
             campaignFilter={campaignFilter}
-            onCampaignChange={setCampaignFilter}
+            onCampaignChange={handleCampaignChange}
             campaigns={campaigns}
             clientDisplayName={clientDisplayName}
             clientPeriodText={clientPeriodText}
@@ -615,7 +735,7 @@ export default function Home() {
                     <span className="heading-icon heading-icon--blue"><Activity size={17} /></span>
                   </div>
                   <strong className={`spend-total${spendIsLong ? " spend-total--compact" : ""}`}>{spendText}</strong>
-                  <div className="spend-meta"><span className="status-dot" />{data ? `${periodLabel} · valores somados` : waitingText}</div>
+                  <div className="spend-meta"><span className="status-dot" />{data ? `${appliedDateLabel ?? periodLabel} · valores somados` : waitingText}</div>
                 </article>
                 <div className={`right-metrics${isSalesPage ? " right-metrics--sales" : " right-metrics--overview"}`}>
                   {isSalesPage ? (
@@ -650,7 +770,7 @@ export default function Home() {
             </section>
             <div className="detail-page__intro">
               <div><span className="eyebrow">DETALHAMENTO</span><h2>Desempenho por campanha</h2><p>Compare investimento, resultados e custo por campanha no período selecionado.</p></div>
-              <span className="period-note"><span className="status-dot" />{data ? formatDateRange(rowsDateRange(filteredRows) ?? data.dateRange) : waitingText}</span>
+              <span className="period-note"><span className="status-dot" />{typeof appliedDates === "object" && appliedDateLabel ? appliedDateLabel : data ? formatDateRange(rowsDateRange(filteredRows) ?? data.dateRange) : waitingText}</span>
             </div>
             <div className="detail-layout">
               <article className="panel detail-table-panel">

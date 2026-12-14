@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aggregateMetrics } from "@/lib/adsData";
-import { insightToAdRow, insightsToParsedFile, type MetaInsightsResponse } from "@/lib/metaApi";
+import { insightToAdRow, insightsToParsedFile, insightsSearchParams, isValidApiDateRange, type MetaInsightsResponse } from "@/lib/metaApi";
 
 const response: MetaInsightsResponse = {
   account: "act_123",
@@ -84,5 +84,24 @@ describe("insightsToParsedFile", () => {
     expect(metrics.costPerLead).toBeCloseTo(10);
     expect(metrics.roas).toBeCloseTo(300 / 150.5);
     expect(parsed.missing).toContain("Contatos");
+  });
+});
+
+describe("filtros da API Meta", () => {
+  it("envia datas inclusive para um intervalo de um único dia", () => {
+    const params = insightsSearchParams("act_123", { since: "2026-12-12", until: "2026-12-12" }, "campaign");
+    expect(Object.fromEntries(params)).toEqual({ account: "act_123", since: "2026-12-12", until: "2026-12-12" });
+  });
+
+  it("rejeita datas impossíveis ou em ordem invertida", () => {
+    expect(isValidApiDateRange({ since: "2026-02-30", until: "2026-03-01" })).toBe(false);
+    expect(isValidApiDateRange({ since: "2026-12-12", until: "2026-12-11" })).toBe(false);
+  });
+
+  it("solicita dados por conjunto e conserva a identidade do público", () => {
+    const params = insightsSearchParams("act_123", "last_14d", "adset");
+    expect(Object.fromEntries(params)).toEqual({ account: "act_123", date_preset: "last_14d", level: "adset" });
+    const row = insightToAdRow({ campaign_name: "Campanha", adset_id: "123", adset_name: "Público técnico" }, 0);
+    expect(row.adSet).toEqual({ id: "123", name: "Público técnico" });
   });
 });

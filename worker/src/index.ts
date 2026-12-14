@@ -6,7 +6,7 @@
  *
  * GET /api/meta-insights?account=act_123&date_preset=last_7d
  * GET /api/meta-insights?account=act_123&since=2026-12-01&until=2026-12-10
- *   Linhas diárias por campanha. O front-end converte para o formato do parser de CSV.
+ *   Linhas diárias por campanha. Use level=adset para consultar por conjunto de anúncios. O front-end converte para o formato do parser de CSV.
  *
  * O token fica só aqui, no segredo META_ACCESS_TOKEN.
  * META_AD_ACCOUNT_ID (opcional) restringe as contas liberadas: "act_111,act_222".
@@ -148,10 +148,14 @@ export default {
       const since = url.searchParams.get("since");
       const until = url.searchParams.get("until");
       const preset = url.searchParams.get("date_preset") ?? "last_30d";
+      const level = url.searchParams.get("level") ?? "campaign";
+      if (level !== "campaign" && level !== "adset") {
+        return json({ error: "Informe level=campaign ou level=adset." }, 400, cors);
+      }
       const params = new URLSearchParams({
-        level: "campaign",
+        level,
         time_increment: "1",
-        fields: INSIGHT_FIELDS,
+        fields: level === "adset" ? `${INSIGHT_FIELDS},adset_id,adset_name` : INSIGHT_FIELDS,
         limit: "500",
         access_token: env.META_ACCESS_TOKEN,
       });
@@ -171,6 +175,7 @@ export default {
         source: "meta-graph-api",
         graphVersion: version,
         account,
+        level,
         datePreset: since ? undefined : preset,
         timeRange: since ? { since, until } : undefined,
         fetchedAt: new Date().toISOString(),
