@@ -234,9 +234,13 @@ let end=month(lo)-1,start=month(end),rs=rows.filter(r=>r[0]>=start&&r[0]<=end&&i
 $('prev').textContent=date(start)+' – '+date(end);if(scope==='all'&&rs.length&&[...new Set(rs.concat(rows.filter(r=>r[0]>=lo&&r[0]<=hi&&included(r))).map(r=>r[14]))].some(k=>!rs.some(r=>r[14]===k)||!rows.some(r=>r[0]>=lo&&r[0]<=hi&&r[14]===k))){$('comparison').textContent='Os tipos de resultado mudaram. Selecione um tipo em comum para comparar.';return}
 $('comparison').innerHTML=!rs.length?'Sem dados no mês anterior.':table(['Indicador','Período selecionado','Mês anterior completo','Variação'],[['Valor gasto','s',cash],['Impressões','i',fmt],['Cliques no link','c',fmt],[metric,'t',fmt],[costName,'cost',cash],[rateName,'conv',rateFmt],['CPM','cpm',cash],['CTR','ctr',pct],['CPC','cpc',cash]].map(([label,k,f])=>[label,f(z[k]),f(before[k]),z[k]==null||!before[k]?'—':pct((z[k]/before[k]-1)*100)]))}
 $('report').hidden=$('empty').hidden=true
-$('period').textContent='Selecionar período'
+$('period').textContent='Personalizado'
 addPreset('Máximo',[serial('2023-01-01'),last])
 const account=$('account'),audience=$('audience'),adFilter=$('adFilter')
+if(parent!==window){
+ $('reportPages').hidden=false
+ $('pagePicker').onchange=event=>parent.postMessage({type:'metrik-report-page',page:event.target.value},location.origin)
+}
 function choices(pairs){
  const labels=pairs.map(x=>x[1])
  return pairs.map(([id,label])=>new Option((label||'Sem nome')+(labels.indexOf(label)!==labels.lastIndexOf(label)?' · '+id.slice(-6):''),id))
@@ -275,7 +279,7 @@ async function loadReport(goal){
  $('scope').replaceChildren()
  $('period').disabled=account.disabled=audience.disabled=adFilter.disabled=true
  $('status').textContent='Consultando a Meta…'
- $('period').textContent=date(lo)+' – '+date(hi)
+ $('period').title='Escolher período personalizado · '+date(lo)+' – '+date(hi)
  try{
  if(!account.value.startsWith('act_')){
  const list=await read('/api/meta-accounts')

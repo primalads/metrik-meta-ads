@@ -14,7 +14,6 @@ import {
   FileSpreadsheet,
   Heart,
   Info,
-  LayoutDashboard,
   MessageCircle,
   MousePointer2,
   RefreshCw,
@@ -640,42 +639,46 @@ export default function Home() {
     campaigns,
   };
 
+  function changePage(page: DashboardPage) {
+    setActivePage(page);
+    if (page === "distribution") {
+      setPeriod(isApi && typeof apiDates === "object" ? "all" : "7d");
+      if (isApi && (apiDates === "today" || apiDates === "yesterday" || apiDates === "last_7d")) handlePresetChange("last_14d", true);
+    }
+  }
+
   return (
     <div
-      className={`app-shell${isOverview && !useFullReport ? " app-shell--report" : ""}${dragging ? " app-shell--dragging" : ""}`}
+      className={`app-shell app-shell--inline-controls${isOverview && !useFullReport ? " app-shell--report" : ""}${dragging ? " app-shell--dragging" : ""}`}
       onDragOver={handleDragOver}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={handleDrop}
     >
-      <aside className={`sidebar${useFullReport ? " sidebar--full-report" : ""}`} aria-label="Navegação do relatório">
+      {dragging && <div className="drop-overlay"><CloudUpload size={27} />Solte um ou mais arquivos CSV ou Excel para consolidar</div>}
+
+      <main className="workspace">
+      <section className={`metrik-controls${useFullReport ? " metrik-controls--report" : ""}`} aria-label="Controles do relatório">
         <div className="sidebar-brand">
           <span className="sidebar-brand__mark"><img src={import.meta.env.BASE_URL + "meta-mark.png"} alt="" /></span>
           <div><strong>Meta Ads</strong><span>Relatório semanal</span></div>
         </div>
-        <span className="sidebar-section-label">PÁGINAS</span>
-        <nav className="sidebar-nav">
-          <button type="button" className={`sidebar-nav__button${activePage === "overview" ? " is-active" : ""}`} onClick={() => setActivePage("overview")} aria-current={activePage === "overview" ? "page" : undefined}>
-            <LayoutDashboard size={17} /><span>Visão geral</span>
-          </button>
-          <button type="button" className={`sidebar-nav__button${activePage === "detail" ? " is-active" : ""}`} onClick={() => setActivePage("detail")} aria-current={activePage === "detail" ? "page" : undefined}>
-            <Rows3 size={17} /><span>Detalhamento</span>
-          </button>
-          <button type="button" className={`sidebar-nav__button${activePage === "sales" ? " is-active" : ""}`} onClick={() => setActivePage("sales")} aria-current={activePage === "sales" ? "page" : undefined}>
-            <ShoppingCart size={17} /><span>Vendas</span>
-          </button>
-          <button type="button" className={`sidebar-nav__button${activePage === "distribution" ? " is-active" : ""}`} onClick={() => { setActivePage("distribution"); setPeriod(isApi && typeof apiDates === "object" ? "all" : "7d"); if (isApi && (apiDates === "today" || apiDates === "yesterday" || apiDates === "last_7d")) handlePresetChange("last_14d", true); }} aria-current={activePage === "distribution" ? "page" : undefined}>
-            <BarChart3 size={17} /><span>Distribuição</span>
-          </button>
-        </nav>
-        <div className="sidebar-divider" />
         {isOverview && !useFullReport && <div className="report-heading"><h1>Relatório de anúncios</h1><p>{clientName} · {clientPeriodText}</p></div>}
         <div className="api-panel" aria-busy={apiLoading}>
           <span className="sidebar-section-label">API META ADS</span>
           <label className="api-field">
-            <span>Conta de anúncios</span>
+            <span>Cliente · conta de anúncios</span>
             <select value={accountId} onChange={(event) => handleAccountChange(event.target.value)} disabled={accountsLoading || apiLoading || !accounts.length}>
               {!accounts.length && <option value="">{accountsLoading ? "Carregando contas…" : "Nenhuma conta disponível"}</option>}
               {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.status !== 1 ? " (inativa)" : ""}</option>)}
+            </select>
+          </label>
+          <label className="api-field">
+            <span>Páginas</span>
+            <select value={activePage} onChange={(event) => changePage(event.target.value as DashboardPage)}>
+              <option value="overview">Visão geral</option>
+              <option value="detail">Detalhamento</option>
+              <option value="sales">Vendas</option>
+              <option value="distribution">Distribuição</option>
             </select>
           </label>
           <fieldset className="api-dates">
@@ -730,15 +733,11 @@ export default function Home() {
           {data && !isApi && <button type="button" className="sidebar-clear" onClick={clearFile}><X size={13} /> Voltar para a API</button>}
         </div>
         <div className="sidebar-footnote"><Check size={13} /> {isApi ? "Token protegido no servidor" : "Arquivo lido neste navegador"}</div>
-      </aside>
-
-      {dragging && <div className="drop-overlay"><CloudUpload size={27} />Solte um ou mais arquivos CSV ou Excel para consolidar</div>}
-
-      <main className="workspace">
+      </section>
         {!useFullReport && apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
-        {error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
+        {!useFullReport && error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
         {useFullReport ? (
-          <FullMetaReport apiBase={META_API_BASE} onQuery={(account, dates) => {
+          <FullMetaReport onPage={changePage} onQuery={(account, dates) => {
             if (account === accountId && typeof apiDates !== "string" && dates.since === apiDates.since && dates.until === apiDates.until) return;
             setAccountId(account);
             setApiDates(dates);
