@@ -46,6 +46,7 @@ import {
 } from "@/lib/adsData";
 import {
   API_PERIOD_OPTIONS,
+  META_API_BASE,
   fetchMetaAccounts,
   fetchMetaInsights,
   insightsToParsedFile,
@@ -57,6 +58,7 @@ import {
   type MetaAccount,
 } from "@/lib/metaApi";
 import OverviewReport from "./OverviewReport";
+import FullMetaReport from "./FullMetaReport";
 import "@/metaApi.css";
 
 const STORAGE_ACCOUNT = "metrik.account";
@@ -367,6 +369,7 @@ export default function Home() {
   const [activePage, setActivePage] = useState<DashboardPage>("overview");
   const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Período completo";
   const [source, setSource] = useState<"api" | "file">("api");
+  const [fullReportReady, setFullReportReady] = useState(false);
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
   const [apiDates, setApiDates] = useState<ApiDateSelection>(restoreApiDates);
@@ -463,6 +466,15 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${META_API_BASE}/api/meta-report-status`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((status) => { if (status?.ready === true) setFullReportReady(true); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   function handleAccountChange(value: string) {
     setAccountId(value);
     writeStored(STORAGE_ACCOUNT, value);
@@ -525,10 +537,10 @@ export default function Home() {
   }, [loadedQuery]);
 
   useEffect(() => {
-    if (activePage === "overview" && loadedQuery && !audienceData && !audienceError && !audienceLoading && !apiLoading && data?.rows.length) {
+    if (activePage === "overview" && !fullReportReady && loadedQuery && !audienceData && !audienceError && !audienceLoading && !apiLoading && data?.rows.length) {
       void loadAudiences();
     }
-  }, [activePage, loadedQuery, audienceData, audienceError, audienceLoading, apiLoading, data, loadAudiences]);
+  }, [activePage, fullReportReady, loadedQuery, audienceData, audienceError, audienceLoading, apiLoading, data, loadAudiences]);
 
   async function handleFiles(files?: File[]) {
     if (!files?.length) return;
@@ -613,6 +625,7 @@ export default function Home() {
   const spendText = formatCurrency(metrics.spend);
   const spendIsLong = spendText.replace(/\s/g, "").length > 16;
   const isOverview = activePage === "overview";
+  const useFullReport = isOverview && isApi && fullReportReady;
   const overviewRows = audienceData && isApi
     ? filterRowsByPeriod(audienceData.rows, period).filter((row) => (!audienceId || row.adSet?.id === audienceId) && (campaignFilter === "all" || row.campaign === campaignFilter))
     : filteredRows;
@@ -629,12 +642,12 @@ export default function Home() {
 
   return (
     <div
-      className={`app-shell${isOverview ? " app-shell--report" : ""}${dragging ? " app-shell--dragging" : ""}`}
+      className={`app-shell${isOverview && !useFullReport ? " app-shell--report" : ""}${dragging ? " app-shell--dragging" : ""}`}
       onDragOver={handleDragOver}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={handleDrop}
     >
-      <aside className="sidebar" aria-label="Navegação do relatório">
+      <aside className={`sidebar${useFullReport ? " sidebar--full-report" : ""}`} aria-label="Navegação do relatório">
         <div className="sidebar-brand">
           <span className="sidebar-brand__mark"><img src={import.meta.env.BASE_URL + "meta-mark.png"} alt="" /></span>
           <div><strong>Meta Ads</strong><span>Relatório semanal</span></div>
@@ -655,7 +668,7 @@ export default function Home() {
           </button>
         </nav>
         <div className="sidebar-divider" />
-        {isOverview && <div className="report-heading"><h1>Relatório de anúncios</h1><p>{clientName} · {clientPeriodText}</p></div>}
+        {isOverview && !useFullReport && <div className="report-heading"><h1>Relatório de anúncios</h1><p>{clientName} · {clientPeriodText}</p></div>}
         <div className="api-panel" aria-busy={apiLoading}>
           <span className="sidebar-section-label">API META ADS</span>
           <label className="api-field">
@@ -700,7 +713,7 @@ export default function Home() {
             <span>{apiLoading ? "Buscando na Meta…" : "Atualizar dados"}</span>
           </button>
         </div>
-        {isOverview && <div className="report-local-filters">
+        {isOverview && !useFullReport && <div className="report-local-filters">
           {!isApi && <label className="api-field"><span>Período do arquivo</span><select value={period} onChange={(event) => setPeriod(event.target.value as PeriodFilter)}>{PERIOD_OPTIONS.map(({value, label}) => <option key={value} value={value}>{label}</option>)}</select></label>}
           <label className="api-field"><span>Campanha</span><select value={campaignFilter} onChange={(event) => handleCampaignChange(event.target.value)} disabled={!data}><option value="all">Todas as campanhas</option>{campaigns.map((campaign) => <option key={campaign} value={campaign}>{campaign}</option>)}</select></label>
         </div>}
@@ -722,9 +735,17 @@ export default function Home() {
       {dragging && <div className="drop-overlay"><CloudUpload size={27} />Solte um ou mais arquivos CSV ou Excel para consolidar</div>}
 
       <main className="workspace">
-        {apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
+        {!useFullReport && apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
         {error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
-        {isOverview ? (
+        {useFullReport ? (
+          <FullMetaReport apiBase={META_API_BASE} onQuery={(account, dates) => {
+            if (account === accountId && typeof apiDates !== "string" && dates.since === apiDates.since && dates.until === apiDates.until) return;
+            setAccountId(account);
+            setApiDates(dates);
+            setPeriod("all");
+            void loadInsights(account, dates, accounts);
+          }} />
+        ) : isOverview ? (
           <OverviewReport key={JSON.stringify([loadedQuery, data?.fileName, campaignFilter, audienceId])} rows={overviewRows} />
         ) : activePage === "distribution" ? (
           <DistributionPage

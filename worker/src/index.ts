@@ -1,3 +1,5 @@
+import { reportInsights } from "./report.mjs";
+
 /**
  * Metrik · Meta Insights API (Cloudflare Worker)
  *
@@ -138,12 +140,21 @@ export default {
         return json({ accounts: await listAccounts(env, version) }, 200, cors);
       }
 
-      if (url.pathname !== "/api/meta-insights") return json({ error: "Rota não encontrada" }, 404, cors);
+      if (url.pathname === "/api/meta-report-status") return json({ ready: true }, 200, cors);
+      const detailed = url.pathname === "/api/meta-report";
+      if (!detailed && url.pathname !== "/api/meta-insights") return json({ error: "Rota não encontrada" }, 404, cors);
 
       const account = url.searchParams.get("account") ?? "";
       if (!ACCOUNT_ID.test(account)) return json({ error: "Informe a conta no formato act_123456789." }, 400, cors);
       const allowed = allowList(env);
       if (allowed.length && !allowed.includes(account)) return json({ error: "Conta de anúncios não liberada neste painel." }, 403, cors);
+
+      if (detailed) {
+        const response = await reportInsights({ META_ACCESS_TOKEN: env.META_ACCESS_TOKEN, META_AD_ACCOUNT_ID: account.slice(4), GRAPH_VERSION: version }, fetch, url.searchParams);
+        const headers = new Headers(response.headers);
+        for (const [key, value] of Object.entries(cors)) headers.set(key, value);
+        return new Response(response.body, { status: response.status, headers });
+      }
 
       const since = url.searchParams.get("since");
       const until = url.searchParams.get("until");

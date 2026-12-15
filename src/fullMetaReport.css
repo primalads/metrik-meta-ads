@@ -1,0 +1,4 @@
+.metrik-full-report { display: block; width: 100%; border: 0; }
+.sidebar--full-report > :is(.api-panel,.sidebar-divider,.sidebar-file,.sidebar-footnote) { display: none; }
+.workspace:has(> .metrik-full-report) { padding: 0; min-width: 0; }
+@media (max-width: 900px) { .sidebar.sidebar--full-report { position: static; } }
