@@ -79,14 +79,13 @@ const kinds={...goals,whatsapp:['Conversas iniciadas','Custo por conversa','Conv
 let reportData={setRows:[],details:[]},scope='all',metric,costName,rateName
 const included=r=>r[14]!=='other'&&(scope==='all'||r[14]===scope)
 function render(){
-$('period').innerHTML=icon('calendar',18)+date(lo)+' – '+date(hi)+icon('down',16)
+$('period').innerHTML=icon('calendar',18)+'Personalizado'+icon('down',16)
 const period=rows.filter(r=>r[0]>=lo&&r[0]<=hi)
 const active=Object.keys(kinds).filter(k=>k!=='all'&&period.some(r=>r[14]===k))
 if(!active.includes(scope))scope='all'
 const rs=period.filter(included),other=period.filter(r=>r[14]==='other')
 const hasChat=active.some(k=>k==='whatsapp'||k==='message')
-const onlyChat=hasChat&&active.every(k=>k==='whatsapp'||k==='message')
-const overall=onlyChat?kinds.message:hasChat?['Resultados totais','Custo por resultado','Conversão em resultado']:kinds.all
+const overall=['Resultados totais','Custo por resultado total','Conversão em resultado']
 ;[metric,costName,rateName]=active.length===1?kinds[active[0]]:scope==='all'?overall:kinds[scope]
 $('scope').replaceChildren()
 const groups=reportData.groups||[]
