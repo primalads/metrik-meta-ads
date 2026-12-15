@@ -23,5 +23,5 @@ export default function FullMetaReport({ onPage, onQuery }: {
     return () => window.removeEventListener("message", receive);
   }, [onPage, onQuery]);
 
-  return <iframe ref={frame} className="metrik-full-report" src={`${import.meta.env.BASE_URL}relatorio/index.html?v=3-controles`} title="Relatório de anúncios da Meta" style={{ height }} />;
+  return <iframe ref={frame} className="metrik-full-report" src={`${import.meta.env.BASE_URL}relatorio/index.html?v=3-alinhado`} title="Relatório de anúncios da Meta" style={{ height }} />;
 }

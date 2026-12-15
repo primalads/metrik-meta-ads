@@ -269,14 +269,10 @@ $('comparison').innerHTML=!rs.length?'Sem dados no mês anterior.':table(['Indic
 $('report').hidden=$('empty').hidden=true
 $('period').textContent='Personalizado'
 addPreset('Máximo',[serial('2023-01-01'),last])
-const account=$('account'),audience=$('audience')
+const account=$('account')
 if(parent!==window){
  $('reportPages').hidden=false
  $('pagePicker').onchange=event=>parent.postMessage({type:'metrik-report-page',page:event.target.value},location.origin)
-}
-function choices(pairs){
- const labels=pairs.map(x=>x[1])
- return pairs.map(([id,label])=>new Option((label||'Sem nome')+(labels.indexOf(label)!==labels.lastIndexOf(label)?' · '+id.slice(-6):''),id))
 }
 const quickDates=[['todayBtn','Hoje'],['yesterdayBtn','Ontem'],['weekBtn','Últimos 7 dias']]
 for(const [id,label] of quickDates){
@@ -309,7 +305,7 @@ async function loadReport(goal){
  syncDates(true)
  $('report').hidden=$('empty').hidden=$('notice').hidden=$('basis').hidden=true
  $('scope').replaceChildren()
- $('period').disabled=account.disabled=audience.disabled=true
+ $('period').disabled=account.disabled=true
  $('status').textContent='Consultando a Meta…'
  $('period').title='Escolher período personalizado · '+date(lo)+' – '+date(hi)
  try{
@@ -323,16 +319,11 @@ async function loadReport(goal){
  if(!account.value)throw Error('Nenhuma conta de anúncios disponível.')
  }
  reportCurrency=account.selectedOptions[0]?.dataset.currency||'BRL'
- const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:audience.value?'adset':'campaign',panel:'1'})
- const selected=audience.value,oldName=audience.selectedOptions[0]?.text
- if(selected)params.set('adset',selected)
+ const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:'campaign',panel:'1'})
  if(typeof goal==='string')params.set('goal',goal)
  const data=await read('/api/meta-report?'+params)
  reportData=data;names=data.names;rows=data.rows
  activeEntities=Object.fromEntries(Object.entries(data.active||{}).map(([key,ids])=>[key,Array.isArray(ids)?new Set(ids):null]))
- if(selected&&!data.audiences.some(([id])=>id===selected))data.audiences.push([selected,oldName])
- audience.replaceChildren(new Option('Todos os conjuntos',''),...choices(data.audiences))
- audience.value=selected
  $('status').textContent='Meta Ads · '+date(lo)+' – '+date(hi)
  scope='all';render();requestAnimationFrame(()=>syncSection(true))
  localStorage.setItem('metrik.account',account.value)
@@ -345,13 +336,12 @@ async function loadReport(goal){
  $('detail').textContent=e instanceof TypeError?'Falha de conexão. Tente novamente.':e.message
  }finally{
  syncDates(false)
- $('period').disabled=false;account.disabled=!account.value.startsWith('act_');audience.disabled=audience.options.length<2
+ $('period').disabled=false;account.disabled=!account.value.startsWith('act_')
  }
 }
 $('end').max=iso(today);$('start').max=iso(today)
 $('retry').onclick=loadReport
-account.onchange=()=>{audience.value='';loadReport()}
-audience.onchange=()=>loadReport()
+account.onchange=()=>loadReport()
 const storedRange=localStorage.getItem('metrik.customRange')
 const savedDates=localStorage.getItem('metrik.preset')
 if(savedDates==='custom'&&/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(storedRange||'')){[lo,hi]=storedRange.split('/').map(serial)}
