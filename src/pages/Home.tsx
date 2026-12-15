@@ -662,7 +662,6 @@ export default function Home() {
           <span className="sidebar-brand__mark"><img src={import.meta.env.BASE_URL + "meta-mark.png"} alt="" /></span>
           <div><strong>Meta Ads</strong><span>Relatório semanal</span></div>
         </div>
-        {isOverview && !useFullReport && <div className="report-heading"><h1>Relatório de anúncios</h1><p>{clientName} · {clientPeriodText}</p></div>}
         <div className="api-panel" aria-busy={apiLoading}>
           <span className="sidebar-section-label">API META ADS</span>
           <label className="api-field">

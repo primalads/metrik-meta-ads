@@ -75,6 +75,35 @@ function spark(k,color){let v=daily.map(d=>d[k]).filter(x=>x!=null),min=Math.min
 let p=v.map((x,i)=>[i*100/(v.length-1||1),29-25*(x-min)/diff].join(',')).join(' ')
 return '<svg aria-hidden="true" class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+color+'" stop-opacity=".2"/><stop offset="1" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs><polygon points="0,34 '+p+' 100,34" fill="url(#'+k+')"/><polyline points="'+p+'" fill="none" stroke="'+color+'" stroke-width="2" stroke-linejoin="round"/></svg>'}
 const table=(heads,body)=>'<div class="scroll"><table><thead><tr>'+heads.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+const VISIBLE_ROWS=5
+const rankedResize=new ResizeObserver(entries=>entries.forEach(({target})=>{
+ const fifthRow=target.tBodies[0]?.rows[VISIBLE_ROWS-1]
+ if(fifthRow)target.parentElement.style.setProperty('--five-rows',Math.ceil(fifthRow.getBoundingClientRect().bottom-target.getBoundingClientRect().top)+'px')
+}))
+let activeEntities={}
+function setRanking(id,kind,heading,markup,empty){
+ const box=$(id)
+ const previous=box.querySelector('table')
+ if(previous)rankedResize.unobserve(previous)
+ if(!activeEntities[kind]){
+  box.textContent='A Meta não disponibilizou o status atual para esta lista.'
+  return
+ }
+ box.innerHTML=markup||'<p>'+empty+'</p>'
+ const grid=box.querySelector('table')
+ const count=grid?.tBodies[0]?.rows.length||0
+ if(count<=VISIBLE_ROWS)return
+ const scroll=grid.parentElement
+ scroll.classList.add('limited')
+ scroll.tabIndex=0
+ scroll.setAttribute('role','region')
+ scroll.setAttribute('aria-label',heading)
+ const hint=document.createElement('p')
+ hint.className='muted more-rows'
+ hint.textContent=count+' linhas de itens ativos · role a caixa para ver mais'
+ box.append(hint)
+ rankedResize.observe(grid)
+}
 const kinds={...goals,whatsapp:['Conversas iniciadas','Custo por conversa','Conversão em conversa','WhatsApp · conversas iniciadas'],message:['Conversas iniciadas','Custo por conversa','Conversão em conversa','Mensagens · conversas iniciadas'],contact:['Contatos','Custo por contato','Conversão em contato','Site · contato'],form:['Formulários','Custo por formulário','Conversão em formulário','Formulário instantâneo'],web:['Leads do site','Custo por lead','Conversão em lead','Site · lead'],all:['Leads totais','Custo por lead','Conversão em lead','Todos os leads']}
 let reportData={setRows:[],details:[]},scope='all',metric,costName,rateName
 const included=r=>r[14]!=='other'&&(scope==='all'||r[14]===scope)
@@ -114,12 +143,12 @@ $('empty').textContent=reportData.unknownSpend?'A Meta informou gastos, mas não
 $('report').hidden=!rs.length
 if(!rs.length){daily=[];return}
 tabs[1].textContent=metric+' × '+costName.toLowerCase()
-const campaignGroups=group(rs,r=>JSON.stringify([r[16],r[15],r[14]])).sort((a,b)=>b[1].s-a[1].s)
-$('campaigns').innerHTML=table(['Campanha','Tipo de resultado','Investimento','Resultados','Custo por resultado'],campaignGroups.map(([key,d])=>{
+const campaignGroups=group(rs.filter(r=>activeEntities.campaigns?.has(r[16])),r=>JSON.stringify([r[16],r[15],r[14]])).sort((a,b)=>b[1].s-a[1].s)
+setRanking('campaigns','campaigns','Campanhas ativas',campaignGroups.length?table(['Campanha','Tipo de resultado','Investimento','Resultados','Custo por resultado'],campaignGroups.map(([key,d])=>{
  const [,name,k]=JSON.parse(key)
  if(isReach()){d.t=reportData.uniqueReach.campaign[JSON.parse(key)[0]]??null;d.cost=div(d.s,d.t,1000)}
  return [name,kinds[k][3],cash(d.s),fmt(d.t),cash(d.cost)]
-}))
+})):'','Nenhuma campanha ativa com dados neste período.')
 $('method').textContent='O custo médio divide o investimento das campanhas selecionadas pelo total de resultados. Cada conjunto usa um único evento. Uma pessoa pode gerar mais de um resultado.'
 if(isReach())$('method').textContent='O alcance do período vem da Meta e considera pessoas únicas. Os alcances das campanhas não devem ser somados. O custo é calculado por mil pessoas alcançadas.'
 if(hasChat)$('method').textContent+=' Conversas iniciadas são eventos de mensagem, não pessoas únicas.'
@@ -150,9 +179,14 @@ $('metrics').innerHTML=costs.map(([symbol,label,value,key,hint],i)=>{
 }).join('')
 const windows=(reportData.attribution||[]).map(s=>JSON.parse(s).map(a=>a.window_days+' d '+({CLICK_THROUGH:'clique',VIEW_THROUGH:'visualização',ENGAGED_VIDEO_VIEW:'visualização engajada'}[a.event_type]||a.event_type)).join(', ')).filter(Boolean)
 $('method').textContent+=' Atribuição do conjunto de anúncios'+(windows.length?' ('+windows.join(' / ')+')':'')+'.'
-function by(k){if(isReach()&&k===1)return group(reportData.setRows.filter(r=>r[0]>=lo&&r[0]<=hi),r=>r[17]).map(([id,v])=>{v.t=reportData.uniqueReach.set[id]??null;v.cost=div(v.s,v.t,1000);return [reportData.audiences.find(a=>a[0]===id)?.[1]||id,v]})
-const source=k===1?reportData.setRows.filter(r=>r[0]>=lo&&r[0]<=hi):reportData.details;return group(source.filter(included),r=>names[k-1][r[k]]).sort((a,b)=>b[1].t-a[1].t||b[1].s-a[1].s)}
-$('aud').innerHTML=table(['Conjunto de anúncios',metric,costName],by(1).map(([s,d])=>[s,fmt(d.t),cash(d.cost)]))
+function by(k){
+ return group(reportData.details.filter(included),r=>names[k-1][r[k]]).sort((a,b)=>b[1].t-a[1].t||b[1].s-a[1].s)
+}
+const setGroups=group(reportData.setRows.filter(r=>r[0]>=lo&&r[0]<=hi&&included(r)&&activeEntities.audiences?.has(r[17])),r=>r[17])
+if(isReach())for(const [id,d] of setGroups){d.t=reportData.uniqueReach.set[id]??null;d.cost=div(d.s,d.t,1000)}
+setGroups.sort((a,b)=>b[1].t-a[1].t||b[1].s-a[1].s)
+const audienceNames=new Map(reportData.audiences)
+setRanking('aud','audiences','Conjuntos ativos',setGroups.length?table(['Conjunto de anúncios',metric,costName],setGroups.map(([id,d])=>[audienceNames.get(id)||id,fmt(d.t),cash(d.cost)])):'','Nenhum conjunto ativo com dados neste período.')
 $('demo').hidden=isReach()||goalKey()==='profile'||!reportData.details.length;$('demo').innerHTML=[3,4].map(k=>'<div><h3>'+(k===3?'Idade':'Gênero')+' · '+metric.toLowerCase()+'</h3>'+(z.t?by(k).filter(a=>a[1].t).map(([s,d])=>'<div class="flex">'+esc(({Unknown:'Não informado',Male:'Masculino',Female:'Feminino'})[s]||s)+'<b>'+pct(d.t*100/z.t)+'</b></div><div class="bar"><div style="width:'+d.t*100/z.t+'%"></div></div>').join(''):'Sem resultados no período')+'</div>').join('')
 renderAds()
 $('res').innerHTML=table(['Mês/ano','Valor gasto',metric,costName,rateName],[...(isReach()?[]:group(rs,r=>iso(r[0]).slice(0,7))).sort().map(([s,d])=>[s.split('-').reverse().join('/'),d]),['Total geral',z]].map(([s,d])=>[s,cash(d.s),fmt(d.t),cash(d.cost),rateFmt(d.conv)]))
@@ -172,8 +206,8 @@ function adLinks(id,name){
 }
 function renderAds(){
  const buckets=new Map()
- for(const r of reportData.details.filter(included)){
-  const key=r[18]||'name'+r[2]
+ for(const r of reportData.details.filter(r=>included(r)&&activeEntities.ads?.has(r[18]))){
+  const key=r[18]
   if(!buckets.has(key))buckets.set(key,[])
   buckets.get(key).push(r)
  }
@@ -184,7 +218,7 @@ function renderAds(){
   const campaignLine=campaign?'<small class="adCampaign">Campanha · '+esc(campaign)+'</small>':''
   return '<tr><td>'+title+campaignLine+suffix+'</td><td class="linkCell">'+(links||'—')+'</td><td>'+fmt(d.t)+'</td><td>'+cash(d.cost)+'</td><td>'+cash(d.s)+'</td></tr>'
  }).join('')
- $('ads').innerHTML=body?'<div class="scroll"><table><thead><tr><th>Anúncio</th><th class="linkCell">Links</th><th>'+metric+'</th><th>'+costName+'</th><th>Valor gasto</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<p>Sem detalhamento de anúncios para esta seleção.</p>'
+ setRanking('ads','ads','Anúncios ativos',body?'<div class="scroll"><table><thead><tr><th>Anúncio</th><th class="linkCell">Links</th><th>'+metric+'</th><th>'+costName+'</th><th>Valor gasto</th></tr></thead><tbody>'+body+'</tbody></table></div>':'','Nenhum anúncio ativo com dados neste período.')
 }
 const readablePlacement=s=>({facebook:'Facebook',instagram:'Instagram',messenger:'Messenger',audience_network:'Audience Network',threads:'Threads',whatsapp:'WhatsApp',unknown:'Não informado',Unknown:'Não informado',feed:'Feed',story:'Stories',instagram_stories:'Stories',facebook_stories:'Stories',instagram_reels:'Reels',facebook_reels:'Reels',reels:'Reels',instagram_explore:'Explorar',marketplace:'Marketplace',right_hand_column:'Coluna da direita',search:'Pesquisa',instream_video:'Vídeo in-stream',an_classic:'Nativo, banner e intersticial',an_rewarded_video:'Vídeo com recompensa',others:'Outros'}[s]||s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase()))
 function renderSplit(id,source,z){
@@ -235,7 +269,7 @@ $('comparison').innerHTML=!rs.length?'Sem dados no mês anterior.':table(['Indic
 $('report').hidden=$('empty').hidden=true
 $('period').textContent='Personalizado'
 addPreset('Máximo',[serial('2023-01-01'),last])
-const account=$('account'),audience=$('audience'),adFilter=$('adFilter')
+const account=$('account'),audience=$('audience')
 if(parent!==window){
  $('reportPages').hidden=false
  $('pagePicker').onchange=event=>parent.postMessage({type:'metrik-report-page',page:event.target.value},location.origin)
@@ -273,10 +307,9 @@ async function read(url){
 }
 async function loadReport(goal){
  syncDates(true)
- $('selectedLinks').hidden=true
  $('report').hidden=$('empty').hidden=$('notice').hidden=$('basis').hidden=true
  $('scope').replaceChildren()
- $('period').disabled=account.disabled=audience.disabled=adFilter.disabled=true
+ $('period').disabled=account.disabled=audience.disabled=true
  $('status').textContent='Consultando a Meta…'
  $('period').title='Escolher período personalizado · '+date(lo)+' – '+date(hi)
  try{
@@ -292,23 +325,14 @@ async function loadReport(goal){
  reportCurrency=account.selectedOptions[0]?.dataset.currency||'BRL'
  const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:audience.value?'adset':'campaign',panel:'1'})
  const selected=audience.value,oldName=audience.selectedOptions[0]?.text
- const selectedAd=adFilter.value,adLabel=adFilter.selectedOptions[0]?.text
- if(selectedAd)params.set('ad',selectedAd)
  if(selected)params.set('adset',selected)
  if(typeof goal==='string')params.set('goal',goal)
  const data=await read('/api/meta-report?'+params)
  reportData=data;names=data.names;rows=data.rows
+ activeEntities=Object.fromEntries(Object.entries(data.active||{}).map(([key,ids])=>[key,Array.isArray(ids)?new Set(ids):null]))
  if(selected&&!data.audiences.some(([id])=>id===selected))data.audiences.push([selected,oldName])
  audience.replaceChildren(new Option('Todos os conjuntos',''),...choices(data.audiences))
  audience.value=selected
- const adOptions=data.ads||[]
- if(selectedAd&&!adOptions.some(([id])=>id===selectedAd))adOptions.push([selectedAd,adLabel])
- adFilter.replaceChildren(new Option('Todos os anúncios',''),...choices(adOptions))
- adFilter.value=selectedAd
- if(selectedAd&&adOptions.some(([id])=>id===selectedAd)&&data.rows.length){
-  $('selectedLinks').innerHTML='<strong>Abrir anúncio</strong>'+adLinks(selectedAd,adFilter.selectedOptions[0].text).links
-  $('selectedLinks').hidden=false
- }
  $('status').textContent='Meta Ads · '+date(lo)+' – '+date(hi)
  scope='all';render();requestAnimationFrame(()=>syncSection(true))
  localStorage.setItem('metrik.account',account.value)
@@ -321,14 +345,13 @@ async function loadReport(goal){
  $('detail').textContent=e instanceof TypeError?'Falha de conexão. Tente novamente.':e.message
  }finally{
  syncDates(false)
- $('period').disabled=false;account.disabled=!account.value.startsWith('act_');audience.disabled=audience.options.length<2;adFilter.disabled=adFilter.options.length<2
+ $('period').disabled=false;account.disabled=!account.value.startsWith('act_');audience.disabled=audience.options.length<2
  }
 }
 $('end').max=iso(today);$('start').max=iso(today)
 $('retry').onclick=loadReport
-account.onchange=()=>{audience.value='';adFilter.value='';loadReport()}
-audience.onchange=()=>{adFilter.value='';loadReport()}
-adFilter.onchange=()=>loadReport()
+account.onchange=()=>{audience.value='';loadReport()}
+audience.onchange=()=>loadReport()
 const storedRange=localStorage.getItem('metrik.customRange')
 const savedDates=localStorage.getItem('metrik.preset')
 if(savedDates==='custom'&&/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(storedRange||'')){[lo,hi]=storedRange.split('/').map(serial)}

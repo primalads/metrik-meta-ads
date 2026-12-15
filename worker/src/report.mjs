@@ -137,11 +137,12 @@ export async function reportInsights(env, request, q){
   const fields='date_start,campaign_id,campaign_name,objective,spend,impressions,inline_link_clicks,actions,conversions,video_thruplay_watched_actions'
   const get=(l,extra={},r=combined)=>pages(account+'/insights',{...base,level:l,time_increment:'1',time_range:JSON.stringify(r),fields:fields+(l==='campaign'?'':',adset_id,adset_name')+',reach,frequency',...extra})
   if(!panel)return Response.json({account,level,since,until,data:await get(level,filter)},{headers})
-  const [info,sets,cs,adList]=await Promise.all([
-   pages(account+'/adsets',{fields:'id,promoted_object,destination_type,optimization_goal,attribution_spec'}),
+  const [info,sets,cs,adList,activeCampaigns]=await Promise.all([
+   pages(account+'/adsets',{fields:'id,effective_status,promoted_object,destination_type,optimization_goal,attribution_spec'}),
    get(ad?'ad':'adset',{...(ad?filter:{}),fields:fields+',adset_id,adset_name,optimization_goal,results,reach'}),
    ad?[]:get('campaign',{fields:fields+',results,reach,frequency'}),
-   get('ad',{fields:'ad_id,ad_name,adset_id,adset_name',time_increment:'all_days'},range).catch(()=>null)
+   get('ad',{fields:'ad_id,ad_name,adset_id,adset_name',time_increment:'all_days'},range).catch(()=>null),
+   pages(account+'/campaigns',{fields:'id,effective_status',effective_status:JSON.stringify(['ACTIVE'])}).catch(()=>null)
   ])
   // Some historical rows are omitted by Meta when requesting results.
   const dayKey=d=>d.campaign_id+'|'+d.date_start
@@ -154,17 +155,23 @@ export async function reportInsights(env, request, q){
   const fallback=cs.filter(d=>!sets.some(s=>dayKey(d)===dayKey(s)))
   for(const d of fallback)sets.push({...d,adset_id:'campaign:'+d.campaign_id})
   const ads=new Map()
-  async function lookupLinks(){
+  async function lookupAds(){
    const ids=[...ads.keys()].filter(x=>/^\d+$/.test(x)&&(!ad||ad===x))
    const links={}
+   let active=[]
    for(let start=0;start<ids.length;start+=50){
     const batch=ids.slice(start,start+50)
-    try{
-     const items=await pages(account+'/ads',{fields:'id,creative{effective_object_story_id,object_story_id,instagram_permalink_url}',filtering:JSON.stringify([{field:'ad.id',operator:'IN',value:batch}])})
-     for(const item of items)if(batch.includes(item.id))links[item.id]=publicationLinks(item.creative||{})
-    }catch{break}
+    const params={fields:'id,effective_status',filtering:JSON.stringify([{field:'ad.id',operator:'IN',value:batch}])}
+    const items=await pages(account+'/ads',{...params,fields:params.fields+',creative{effective_object_story_id,object_story_id,instagram_permalink_url}'})
+     .catch(()=>pages(account+'/ads',params).catch(()=>null))
+    if(items===null){active=null;break}
+    for(const item of items){
+     if(!batch.includes(item.id))continue
+     if(item.effective_status==='ACTIVE')active.push(item.id)
+     if(item.creative)links[item.id]=publicationLinks(item.creative)
+    }
    }
-   return links
+   return {links,active}
   }
   const config=new Map(info.map(d=>[d.id,d])),options=new Map(),signals=new Map()
   for(const d of adList||[]){
@@ -177,7 +184,7 @@ export async function reportInsights(env, request, q){
    if(!signals.has(d.adset_id))signals.set(d.adset_id,new Set())
    for(const k of ["contact","form","web"])if(count(d,k)>0)signals.get(d.adset_id).add(k)
   }
-  const linkRequest=lookupLinks()
+  const adRequest=lookupAds()
   function kind(d){
    const k=classify(config.get(d.adset_id),d)
    if(k!=='unknown')return k
@@ -271,6 +278,12 @@ export async function reportInsights(env, request, q){
    chosen.forEach((d,i)=>{if(!simple.has(d.campaign_id+'|'+d.date_start))rows.push(row(d,kind(d)))})
   }
   const attribution=[...new Set(auds.map(a=>JSON.stringify(config.get(a)?.attribution_spec||[])))]
-  return Response.json({links:await linkRequest,ads:[...ads],regions,placements,absent,account,level,names,rows,setRows,details:details.map(d=>row(d,detailKind(d))),audiences:[...options],since,until,reach:reach[0]?.reach==null?null:Number(reach[0].reach),frequency:reach[0]?.frequency==null?null:Number(reach[0].frequency),attribution,groups,selected,uniqueReach,unknownSpend},{headers})
+  const adMetadata=await adRequest
+  const active={
+   campaigns:activeCampaigns?.filter(d=>d.effective_status==='ACTIVE').map(d=>d.id)??null,
+   audiences:info.filter(d=>d.effective_status==='ACTIVE').map(d=>d.id),
+   ads:adList===null?null:adMetadata.active
+  }
+  return Response.json({links:adMetadata.links,active,ads:[...ads],regions,placements,absent,account,level,names,rows,setRows,details:details.map(d=>row(d,detailKind(d))),audiences:[...options],since,until,reach:reach[0]?.reach==null?null:Number(reach[0].reach),frequency:reach[0]?.frequency==null?null:Number(reach[0].frequency),attribution,groups,selected,uniqueReach,unknownSpend},{headers})
  }catch(e){return e.status?error(e.status,e.message):error(502,'Não foi possível consultar a Meta. Tente novamente em alguns instantes.')}
 }
