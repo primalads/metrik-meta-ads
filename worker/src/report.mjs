@@ -101,7 +101,7 @@ export async function reportInsights(env, request, q){
  const account='act_'+id
  async function pages(edge,params){
   const url=new URL('https://graph.facebook.com/'+v+'/'+edge)
-  url.search=new URLSearchParams({...params,limit:'500'})
+  url.search=new URLSearchParams({...params,limit:'500'}).toString()
   const seen=new Set(),out=[]
   for(;;){
    const res=await request(url.href,{headers:{Authorization:'Bearer '+token},redirect:'manual'})

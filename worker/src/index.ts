@@ -79,10 +79,10 @@ async function graphGetAll(url: string): Promise<Record<string, unknown>[]> {
       error?: { message?: string; code?: number };
     };
     if (!response.ok || body.error) {
-      const error: GraphError = new Error(body.error?.message ?? `Graph API respondeu ${response.status}`);
-      error.code = body.error?.code;
-      error.status = response.status;
-      throw error;
+      throw Object.assign(new Error(body.error?.message ?? `Graph API respondeu ${response.status}`), {
+        code: body.error?.code,
+        status: response.status,
+      });
     }
     rows.push(...(body.data ?? []));
     next = body.paging?.next;
