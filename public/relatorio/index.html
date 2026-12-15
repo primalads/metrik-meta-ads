@@ -64,6 +64,18 @@ nav{gap:20px;white-space:nowrap}
   .ranked-list > .scroll.limited th { position:static; }
   .ranked-list > .more-rows { display:none; }
 }
+
+.sales-mode [data-report-panel="geral"] > .grid { align-items:start; }
+.sales-mode .step { min-height:54px; height:auto; padding:8px 16px; }
+.sales-mode .step > div { font-size:13px; }
+.sales-mode .step strong { font-size:20px; }
+.sales-mode .step:last-child strong { font-size:26px; }
+@media screen and (max-width:560px) {
+  .sales-mode .step { padding:8px 10px; gap:6px; }
+  .sales-mode .step > div { font-size:12px; }
+  .sales-mode .step strong { font-size:18px; }
+  .sales-mode .step:last-child strong { font-size:23px; }
+}
 </style>
 <header><div><div class="brand"><span class="logo">M</span>Metrik</div><nav><a href="#geral" class="on">Visão geral</a><a href="#publico">Público</a><a href="#anuncios">Anúncios</a><a href="#regiao">Região</a><a href="#posicionamento">Posicionamento e plataforma</a><a href="#resultados">Resultados</a></nav><button onclick="window.print()" id="print">Exportar PDF</button></div></header>
 <main id="geral" aria-label="Relatório de anúncios da Meta">
@@ -82,12 +94,12 @@ nav{gap:20px;white-space:nowrap}
 </div>
 <section id="notice" hidden style="background:white;padding:28px;border-radius:16px;line-height:1.6"><h2>Conexão com a Meta</h2><p id="detail"></p><button id="retry">Tentar novamente</button></section>
 <div id="scope" role="group" aria-label="Tipo de resultado"></div><p id="basis"></p><section id="empty" hidden>Sem dados para o período selecionado.</section>
-<div id="report" hidden><div data-report-panel="geral"><div class="grid"><article><h2 data-icon="filter">Funil de marketing</h2><div class="funnel" id="funnel"></div><div class="deliveryStats" id="deliveryStats"></div><div id="delivery" hidden></div></article><article class="costCard"><h2 data-icon="target">Custos e taxas</h2><div id="metrics"></div></article></div>
-<section id="breakdown"><h2 data-icon="target">Resultados por campanha</h2><div id="campaigns" class="ranked-list"></div><p id="method"></p></section><section><div class="flex chartHead"><h2 data-icon="chart">Evolução diária</h2><div class="actions tabs"><button class="active">CPM × CTR</button><button>Resultados × Custo</button></div></div><div id="legend" class="key"></div><div class="plot" id="plot"></div></section></div>
+<div id="report" hidden><div data-report-panel="geral"><div class="grid"><article><h2 data-icon="filter" id="funnelTitle">Funil de marketing</h2><div class="funnel" id="funnel"></div><div class="deliveryStats" id="deliveryStats"></div><div id="delivery" hidden></div></article><article class="costCard"><h2 data-icon="target">Custos e taxas</h2><div id="metrics"></div></article></div>
+<section id="breakdown"><h2 data-icon="target">Resultados por campanha</h2><div id="campaigns" class="ranked-list"></div><p id="method"></p></section><section id="dailyChart"><div class="flex chartHead"><h2 data-icon="chart">Evolução diária</h2><div class="actions tabs"><button class="active">CPM × CTR</button><button>Resultados × Custo</button></div></div><div id="legend" class="key"></div><div class="plot" id="plot"></div></section></div>
 <section id="publico" data-report-panel="publico" hidden><h2 data-icon="users">Detalhamento do público</h2><div id="aud" class="ranked-list"></div><div id="demo" class="grid sub"></div></section>
 <section id="anuncios" data-report-panel="anuncios" hidden><h2 data-icon="ads">Detalhamento dos anúncios</h2><div id="ads" class="ranked-list"></div></section>
 <section id="regiao" data-report-panel="regiao" hidden><h2 data-icon="users">Região</h2><div id="regions"></div></section>
 <section id="posicionamento" data-report-panel="posicionamento" hidden><h2 data-icon="ads">Posicionamento e plataforma</h2><div id="placements"></div></section>
-<section id="resultados" data-report-panel="resultados" hidden><h2 data-icon="chart">Resultados por mês</h2><div id="res"></div><details><summary>Comparação com o mês anterior <small id="prev"></small></summary><div id="comparison"></div></details></section></div><footer><small>Metrik · Meta Ads</small></footer></main>
+<section id="resultados" data-report-panel="resultados" hidden><h2 data-icon="chart">Resultados por mês</h2><div id="res"></div><details id="comparisonPanel"><summary>Comparação com o mês anterior <small id="prev"></small></summary><div id="comparison"></div></details></section></div><footer><small>Metrik · Meta Ads</small></footer></main>
 <dialog id="dialog"><form id="dates"><h2>Selecionar período</h2><div class="actions" id="presets"></div><div class="flex"><label>Início<input type="date" id="start" required></label><label>Fim<input type="date" id="end" required></label></div><p id="error" role="alert"></p><div class="flex"><button type="button" onclick="this.closest('dialog').close()">Cancelar</button><button class="primary">Aplicar período</button></div></form></dialog>
-<script src="./app.js?v=3-hoje"></script></html>
+<script src="./sales.js?v=1"></script><script src="./app.js?v=3-vendas"></script></html>

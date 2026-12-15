@@ -359,7 +359,11 @@ export default function Home() {
   const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Período completo";
   const [source, setSource] = useState<"api" | "file">("api");
   const [fullReportReady, setFullReportReady] = useState<boolean | null>(null);
-  const needsLegacyMeta = source === "api" && (activePage !== "overview" || fullReportReady === false);
+  const [salesReportReady, setSalesReportReady] = useState<boolean | null>(null);
+  const needsLegacyMeta = source === "api" && (
+    activePage === "overview" ? fullReportReady === false :
+    activePage === "sales" ? salesReportReady === false : true
+  );
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
   const [apiDates, setApiDates] = useState<ApiDateSelection>("today");
@@ -468,14 +472,19 @@ export default function Home() {
     const timeout = window.setTimeout(() => {
       controller.abort();
       setFullReportReady(false);
+      setSalesReportReady(false);
     }, 8000);
     fetch(`${META_API_BASE}/api/meta-report-status`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
       .then((status) => {
-        if (!controller.signal.aborted) setFullReportReady(status?.ready === true && status?.views === true);
+        if (controller.signal.aborted) return;
+        setFullReportReady(status?.ready === true && status?.views === true);
+        setSalesReportReady(status?.ready === true && status?.sales === true);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFullReportReady(false);
+        if (controller.signal.aborted) return;
+        setFullReportReady(false);
+        setSalesReportReady(false);
       })
       .finally(() => window.clearTimeout(timeout));
     return () => {
@@ -652,7 +661,8 @@ export default function Home() {
   const spendText = formatCurrency(metrics.spend);
   const spendIsLong = spendText.replace(/\s/g, "").length > 16;
   const isOverview = activePage === "overview";
-  const useFullReport = isOverview && isApi && fullReportReady === true;
+  const reportPage = activePage === "sales" && salesReportReady === true ? "sales" : isOverview && fullReportReady === true ? "overview" : null;
+  const useFullReport = isApi && reportPage !== null;
   const overviewRows = audienceData && isApi
     ? filterRowsByPeriod(audienceData.rows, period).filter((row) => (!audienceId || row.adSet?.id === audienceId) && (campaignFilter === "all" || row.campaign === campaignFilter))
     : filteredRows;
@@ -762,8 +772,8 @@ export default function Home() {
       </section>
         {!useFullReport && apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
         {!useFullReport && error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
-        {useFullReport ? (
-          <FullMetaReport onPage={changePage} onAccount={setAccountId} />
+        {useFullReport && reportPage ? (
+          <FullMetaReport key={reportPage} page={reportPage} onPage={changePage} onAccount={setAccountId} />
         ) : isOverview ? (
           <OverviewReport key={JSON.stringify([loadedQuery, data?.fileName, campaignFilter, audienceId])} rows={overviewRows} />
         ) : activePage === "distribution" ? (

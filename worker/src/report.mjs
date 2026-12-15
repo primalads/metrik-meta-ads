@@ -1,3 +1,5 @@
+import { salesReport } from "./sales.mjs";
+
 export function publicationLinks(creative={}){
  const links={}
  const story=String(creative.effective_object_story_id||creative.object_story_id||'').match(/^(\d+)_(\d+)$/)
@@ -134,7 +136,9 @@ export async function reportInsights(env, request, q){
    since=ago(days);until=ago(1)
   }
   if(!isDay(since)||!isDay(until)||since>until||until>today)return error(400,'Confira as datas de início e fim do período.')
-  const range={since,until},prev=iso(Date.parse(since.slice(0,8)+'01')-86400000)
+  const range={since,until}
+  if(q.get("report")==="sales")return await salesReport({pages,account,view,range,publicationLinks})
+  const prev=iso(Date.parse(since.slice(0,8)+'01')-86400000)
   const combined=panel&&needs('resultados')?{since:prev.slice(0,8)+'01',until}:range
   const base={use_unified_attribution_setting:'true',action_report_time:'impression'}
   const filters=[]
