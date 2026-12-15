@@ -20,5 +20,5 @@ export default function FullMetaReport({ page, onPage, onAccount }: {
     return () => window.removeEventListener("message", receive);
   }, [onPage, onAccount]);
 
-  return <iframe ref={frame} className="metrik-full-report" src={`${import.meta.env.BASE_URL}relatorio/index.html?v=3-distribuicao-alinhada&mode=${page}`} title="Relatório de anúncios da Meta" style={{ height }} />;
+  return <iframe ref={frame} className="metrik-full-report" src={`${import.meta.env.BASE_URL}relatorio/index.html?v=3-funis-alinhados&mode=${page}`} title="Relatório de anúncios da Meta" style={{ height }} />;
 }
