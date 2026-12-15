@@ -1,30 +1,25 @@
-const salesColors = ["#10328c", "#1645a9", "#2055c7", "#2865dd", "#306cd1", "#6195ee", "#82adf6", "#9ec4fc", "#b6d3fc", "#ccdefd", "#e0ecff", "#ffda24"];
+const salesColors = ["#10328c", "#1645a9", "#2055c7", "#306cd1", "#82adf6", "#a7c9fc", "#d2e3ff", "#ffda24"];
 const salesRatio = value => value == null ? "—" : fmt(value,2)+"×";
-const salesColumns = ["Investimento","Compras","Custo por compra","Receita atribuída","ROAS"];
+const salesColumns = ["Investimento","Compras","Custo por compra","Vendas via Meta","ROAS real"];
 const salesCells = m => [cash(m.spend),fmt(m.purchases),cash(div(m.spend,m.purchases)),cash(m.revenue),salesRatio(m.roas)];
 const salesTable = (labels,rows) => table([...labels,...salesColumns],rows);
 
 function renderSalesSummary(data) {
   const m = data.totals;
   const stages = [
-    ["money","Valor gasto",cash(m.spend)],
-    ["users","Alcance",fmt(m.reach)],
-    ["eye","Impressões",fmt(m.impressions)],
     ["click","Cliques no link",fmt(m.clicks)],
     ["eye","Visitas à página de destino",fmt(m.landing)],
-    ["eye","Visualizações de conteúdo",fmt(m.content)],
-    ["target","Adições ao carrinho",fmt(m.carts)],
     ["target","Checkouts iniciados",fmt(m.checkouts)],
-    ["target","Informações de pagamento adicionadas",fmt(m.payment)],
+    ["money","Valor gasto",cash(m.spend)],
     ["target","Compras",fmt(m.purchases)],
-    ["money","Receita atribuída",cash(m.revenue)],
-    ["chart","ROAS",salesRatio(m.roas)]
+    ["target","Custo por compra",cash(div(m.spend,m.purchases))],
+    ["money","Vendas via Meta",cash(m.revenue)],
+    ["chart","ROAS real",salesRatio(m.roas)]
   ];
   $("funnel").innerHTML = stages.map(([symbol,label,value],i) =>
-    '<div class="step" style="background:'+salesColors[i]+';color:'+(i<5?'#fff':'#082154')+';width:'+(100-i*4)+'%">'+icon(symbol)+'<div>'+label+'<strong>'+value+'</strong></div></div>'
+    '<div class="step" style="background:'+salesColors[i]+';color:'+(i<4?'#fff':'#082154')+';width:'+(100-i*6)+'%">'+icon(symbol)+'<div>'+label+'<strong>'+value+'</strong></div></div>'
   ).join("");
-  $("deliveryStats").innerHTML = m.frequency===null ? "" : "<div>Frequência<b>"+fmt(m.frequency,2)+"</b></div>";
-  $("deliveryStats").hidden = m.frequency===null;
+  $("deliveryStats").hidden = true;
   const rates = [
     ["target","Custo por compra",cash(div(m.spend,m.purchases))],
     ["percentage","Taxa de compra por visita",pct(div(m.purchases,m.landing,100))],
@@ -33,7 +28,6 @@ function renderSalesSummary(data) {
     ["percentage","CTR de link",pct(div(m.clicks,m.impressions,100))],
     ["click","CPC de link",cash(div(m.spend,m.clicks))],
     ["target","Custo por visita à página",cash(div(m.spend,m.landing))],
-    ["target","Custo por adição ao carrinho",cash(div(m.spend,m.carts))],
     ["target","Custo por checkout iniciado",cash(div(m.spend,m.checkouts))]
   ];
   $("metrics").innerHTML = rates.map(([symbol,label,value]) => '<div class="row plain"><i>'+icon(symbol)+'</i><div>'+label+'</div><b>'+value+'</b></div>').join("");
@@ -43,7 +37,7 @@ function renderSalesSummary(data) {
   });
   const campaignTable = campaignRows.length ? table(["Campanha","Tipo de resultado","Investimento","Custo por resultado"],campaignRows) : "";
   setRanking("campaigns","sales","Campanhas ativas",campaignTable,"Nenhuma campanha ativa com dados neste período.");
-  $("method").textContent = "O ROAS divide a receita de compras atribuída pela Meta pelo investimento do recorte. Traços indicam métricas indisponíveis ou taxas sem base de cálculo.";
+  $("method").textContent = "O ROAS real usa o retorno de compras do site informado pela Meta. Quando esse campo não vem, o painel calcula o retorno com o valor de compras do site atribuído pela Meta e o investimento. Traços indicam métricas indisponíveis ou taxas sem base de cálculo.";
 }
 
 function renderSalesAudience(data) {

@@ -4,9 +4,9 @@ import { salesReport } from "../../worker/src/sales.mjs";
 const range = { since: "2025-03-01", until: "2025-03-01" };
 const sale = {
   campaign_id: "11", campaign_name: "Vendas", ad_id: "33", ad_name: "Criativo",
-  objective: "OUTCOME_SALES", spend: "100", impressions: "500", inline_link_clicks: "20", reach: "400",
-  actions: [{ action_type: "omni_purchase", value: "3" }, { action_type: "offsite_conversion.fb_pixel_purchase", value: "3" }],
-  action_values: [{ action_type: "omni_purchase", value: "325" }],
+  objective: "OUTCOME_SALES", spend: "100", impressions: "500", inline_link_clicks: "20", 
+  actions: [{ action_type: "omni_purchase", value: "9" }, { action_type: "offsite_conversion.fb_pixel_purchase", value: "3" }],
+  action_values: [{ action_type: "omni_purchase", value: "900" }, { action_type: "offsite_conversion.fb_pixel_purchase", value: "325" }],
 };
 
 async function report(view: string, rows: object[]) {
@@ -24,19 +24,26 @@ async function report(view: string, rows: object[]) {
 }
 
 describe("Sales report by tab", () => {
-  it("keeps lead spend out of sales ROAS and counts purchase aliases only once", async () => {
+  it("keeps lead spend out of sales ROAS and uses site purchase data without adding other conversion sources", async () => {
     const leads = { campaign_id: "12", objective: "OUTCOME_LEADS", spend: "220", impressions: "250" };
     const { data, requests } = await report("overview", [sale, leads]);
-    expect(data.totals).toMatchObject({ spend: 100, purchases: 3, revenue: 325, roas: 3.25, reach: 400 });
+    expect(data.totals).toMatchObject({ spend: 100, purchases: 3, revenue: 325, roas: 3.25 });
     expect(data.items.map((row: { id: string }) => row.id)).toEqual(["11"]);
     expect(requests.map(({edge}) => edge)).toEqual(["act_1/insights","act_1/campaigns"]);
     expect(requests[0].params.time_range).toBe(JSON.stringify(range));
   });
 
   it("shows reported ROAS without inventing conversion revenue", async () => {
-    const row = { ...sale, action_values: [], purchase_roas: [{ action_type: "omni_purchase", value: "2.5" }] };
+    const row = { ...sale, action_values: [], website_purchase_roas: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "2.5" }] };
     const { data } = await report("overview", [row]);
     expect(data.totals).toMatchObject({ revenue: null, roas: 2.5 });
+  });
+
+  it("prioritizes the Meta website ROAS when it accompanies site revenue", async () => {
+    const row = { ...sale, website_purchase_roas: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "3.2" }] };
+    const { data, requests } = await report("overview", [row]);
+    expect(data.totals).toMatchObject({ revenue: 325, roas: 3.2 });
+    expect(requests[0].params.fields.split(",")).toContain("website_purchase_roas");
   });
 
   it("keeps delivery metrics and leaves unavailable sales figures null", async () => {

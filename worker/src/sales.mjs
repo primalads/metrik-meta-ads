@@ -1,10 +1,7 @@
 const SALES_ACTIONS = {
   landing: ["landing_page_view", "omni_landing_page_view"],
-  content: ["omni_view_content", "offsite_conversion.fb_pixel_view_content", "view_content"],
-  carts: ["omni_add_to_cart", "offsite_conversion.fb_pixel_add_to_cart", "add_to_cart"],
-  checkouts: ["omni_initiated_checkout", "offsite_conversion.fb_pixel_initiate_checkout", "initiate_checkout"],
-  payment: ["omni_add_payment_info", "offsite_conversion.fb_pixel_add_payment_info", "add_payment_info"],
-  purchases: ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "onsite_conversion.purchase", "purchase"]
+  checkouts: ["offsite_conversion.fb_pixel_initiate_checkout", "website_initiate_checkout"],
+  purchases: ["offsite_conversion.fb_pixel_purchase", "website_purchase"]
 };
 const SALES_OBJECTIVES = new Set(["OUTCOME_SALES", "PRODUCT_CATALOG_SALES"]);
 const DELIVERY_FIELDS = "spend,impressions,inline_link_clicks,objective";
@@ -23,14 +20,15 @@ export function salesMetrics(row) {
   const actions = Object.fromEntries(Object.entries(SALES_ACTIONS).map(([name, aliases]) => [name, actionValue(row.actions, aliases)]));
   const spend = numeric(row.spend);
   const revenue = actionValue(row.action_values, SALES_ACTIONS.purchases);
-  const reportedRoas = actionValue(row.purchase_roas, SALES_ACTIONS.purchases);
+  const websiteRoas = row.website_purchase_roas;
+  const reportedRoas = actionValue(websiteRoas, SALES_ACTIONS.purchases) ?? (websiteRoas?.length === 1 ? numeric(websiteRoas[0].value) : null);
   return {
     spend,
     impressions: numeric(row.impressions),
     clicks: numeric(row.inline_link_clicks),
     ...actions,
     revenue,
-    roasValue: revenue ?? (reportedRoas !== null && spend !== null ? reportedRoas * spend : null)
+    roasValue: reportedRoas !== null && spend !== null ? reportedRoas * spend : revenue
   };
 }
 
@@ -60,7 +58,7 @@ function groupSales(rows, getLabels) {
 }
 
 const ENTITY = {
-  overview: { level: "campaign", edge: "campaigns", fields: ",campaign_id,campaign_name,reach,frequency" },
+  overview: { level: "campaign", edge: "campaigns", fields: ",campaign_id,campaign_name" },
   publico: { level: "adset", edge: "adsets", fields: ",adset_id,adset_name", breakdowns: "age,gender" },
   anuncios: { level: "ad", edge: "ads", fields: ",ad_id,ad_name,campaign_name" },
   regiao: { level: "campaign", fields: "", breakdowns: "region" },
@@ -77,7 +75,7 @@ export async function salesReport({ pages, account, view, range, publicationLink
   let raw;
   let limited = false;
   try {
-    raw = await readInsights(fields + CONVERSION_FIELDS + (entity.breakdowns ? "" : ",purchase_roas"));
+    raw = await readInsights(fields + CONVERSION_FIELDS + (entity.breakdowns ? "" : ",website_purchase_roas"));
   } catch (err) {
     if (!entity.breakdowns || err.status !== 502) throw err;
     limited = true;
@@ -85,10 +83,9 @@ export async function salesReport({ pages, account, view, range, publicationLink
   }
   const all = raw.map(row => ({ raw: row, metrics: salesMetrics(row) }));
   const sales = all.filter(({ raw: row, metrics }) => SALES_OBJECTIVES.has(row.objective) || metrics.purchases > 0 ||
-    metrics.checkouts > 0 || metrics.carts > 0 || metrics.payment > 0 || metrics.roasValue > 0);
+    metrics.checkouts > 0 || metrics.roasValue > 0);
   const rows = sales.length ? sales : all;
   const totals = sumSales(rows);
-  const delivery = { reach: null, frequency: null };
   const links = {};
   let items = [];
   let age = [], gender = [];
@@ -129,21 +126,8 @@ export async function salesReport({ pages, account, view, range, publicationLink
     }
     items = items.filter(item => active.has(item.id));
   }
-  if (view === "overview" && rows.length) {
-    if (rows.length === 1) {
-      delivery.reach = numeric(rows[0].raw.reach);
-      delivery.frequency = numeric(rows[0].raw.frequency);
-    } else {
-      const filters = sales.length && sales.length < all.length
-        ? { filtering: JSON.stringify([{ field: "campaign.id", operator: "IN", value: rows.map(row => row.raw.campaign_id) }]) }
-        : {};
-      const [sum] = await pages(account + "/insights", { ...base, ...filters, level: "account", fields: "reach,frequency" }).catch(() => []);
-      delivery.reach = numeric(sum?.reach);
-      delivery.frequency = numeric(sum?.frequency);
-    }
-  }
   if (view === "regiao") items = groupSales(rows, row => [row.region || "unknown", row.region || "unknown"]);
   if (view === "posicionamento") items = groupSales(rows, row => [JSON.stringify([row.publisher_platform, row.platform_position]), row.publisher_platform || "unknown", row.platform_position || "unknown"]);
   if (view === "resultados") items = groupSales(rows, row => [row.date_start?.slice(0, 7), row.date_start?.slice(0, 7)]).sort((a, b) => b.id.localeCompare(a.id));
-  return Response.json({ report: "sales", view, account, totals: { ...totals, ...delivery }, items, links, age, gender, salesScoped: sales.length > 0, limited, activityUnavailable }, { headers: { "Cache-Control": "private, no-store" } });
+  return Response.json({ report: "sales", view, account, totals, items, links, age, gender, salesScoped: sales.length > 0, limited, activityUnavailable }, { headers: { "Cache-Control": "private, no-store" } });
 }
