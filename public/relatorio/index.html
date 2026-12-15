@@ -76,13 +76,27 @@ nav{gap:20px;white-space:nowrap}
   .sales-mode .step strong { font-size:18px; }
   .sales-mode .step:last-child strong { font-size:23px; }
 }
+
+.distribution-mode [data-report-panel="geral"] > .grid { align-items:start; }
+.distribution-mode #funnel,
+.distribution-mode #metrics { display:grid; grid-template-rows:repeat(4,72px); gap:8px; margin:18px 0 0; }
+.distribution-mode #funnel .step { align-self:stretch; height:100%; min-height:0; }
+.distribution-mode #metrics .row { height:100%; min-height:0; margin:0; box-sizing:border-box; }
+.distribution-mode .distribution-followers { display:grid; grid-template-rows:repeat(2,minmax(0,1fr)); gap:2px; }
+.distribution-mode .distribution-followers .row { padding-top:1px; padding-bottom:1px; }
+.distribution-mode .distribution-followers .row i { height:26px; width:26px; }
+@media (max-width:960px) {
+  .distribution-mode #metrics { grid-template-rows:none; grid-auto-rows:minmax(52px,auto); }
+  .distribution-mode .distribution-pair-empty { display:none; }
+  .distribution-mode .distribution-followers { min-height:100px; }
+}
 </style>
 <header><div><div class="brand"><span class="logo">M</span>Metrik</div><nav><a href="#geral" class="on">Visão geral</a><a href="#publico">Público</a><a href="#anuncios">Anúncios</a><a href="#regiao">Região</a><a href="#posicionamento">Posicionamento e plataforma</a><a href="#resultados">Resultados</a></nav><button onclick="window.print()" id="print">Exportar PDF</button></div></header>
 <main id="geral" aria-label="Relatório de anúncios da Meta">
 <div class="report-controls">
   <div class="selectors">
     <label>Cliente<select id="account" disabled><option>Consultando contas…</option></select></label>
-    <label id="reportPages" hidden>Páginas<select id="pagePicker"><option value="overview">Visão geral</option><option value="detail">Detalhamento</option><option value="sales">Vendas</option><option value="distribution">Distribuição</option></select></label>
+    <label id="reportPages" hidden>Páginas<select id="pagePicker"><option value="overview">Visão geral</option><option value="sales">Vendas</option><option value="distribution">Distribuição</option></select></label>
   </div>
   <div class="report-period">
     <div class="dateTools">
@@ -100,6 +114,6 @@ nav{gap:20px;white-space:nowrap}
 <section id="anuncios" data-report-panel="anuncios" hidden><h2 data-icon="ads">Detalhamento dos anúncios</h2><div id="ads" class="ranked-list"></div></section>
 <section id="regiao" data-report-panel="regiao" hidden><h2 data-icon="users">Região</h2><div id="regions"></div></section>
 <section id="posicionamento" data-report-panel="posicionamento" hidden><h2 data-icon="ads">Posicionamento e plataforma</h2><div id="placements"></div></section>
-<section id="resultados" data-report-panel="resultados" hidden><h2 data-icon="chart">Resultados por mês</h2><div id="res"></div><details id="comparisonPanel"><summary>Comparação com o mês anterior <small id="prev"></small></summary><div id="comparison"></div></details></section></div><footer><small>Metrik · Meta Ads</small></footer></main>
+<section id="resultados" data-report-panel="resultados" hidden><h2 data-icon="chart" id="resultsTitle">Resultados por mês</h2><div id="res" class="ranked-list"></div><details id="comparisonPanel"><summary>Comparação com o mês anterior <small id="prev"></small></summary><div id="comparison"></div></details></section></div><footer><small>Metrik · Meta Ads</small></footer></main>
 <dialog id="dialog"><form id="dates"><h2>Selecionar período</h2><div class="actions" id="presets"></div><div class="flex"><label>Início<input type="date" id="start" required></label><label>Fim<input type="date" id="end" required></label></div><p id="error" role="alert"></p><div class="flex"><button type="button" onclick="this.closest('dialog').close()">Cancelar</button><button class="primary">Aplicar período</button></div></form></dialog>
-<script src="./sales.js?v=2-site"></script><script src="./app.js?v=3-vendas"></script></html>
+<script src="./sales.js?v=2-site"></script><script src="./distribution.js?v=1"></script><script src="./app.js?v=3-distribuicao"></script></html>

@@ -1,3 +1,4 @@
+import { distributionReport } from "./distribution.mjs";
 import { salesReport } from "./sales.mjs";
 
 export function publicationLinks(creative={}){
@@ -91,7 +92,7 @@ function apiError(code){
  if([102,190].includes(code))return problem(401,'O token da Meta expirou ou é inválido. Renove a autorização de leitura.')
  if([10,200,294,403].includes(code))return problem(403,'Acesso negado. Confira ads_read e a permissão Ver desempenho nesta conta.')
  if([4,17,32,613,429,80000,80004].includes(code))return problem(429,'A Meta limitou as consultas. Aguarde alguns minutos e tente novamente.')
- return problem(502,'A Meta não retornou o relatório completo. Tente um intervalo menor. Código '+code+'.')
+ return Object.assign(problem(502,'A Meta não retornou o relatório completo. Tente um intervalo menor. Código '+code+'.'),{graphCode:code})
 }
 const isDay=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().startsWith(x)
 const iso=t=>new Date(t).toISOString().slice(0,10)
@@ -99,8 +100,8 @@ export async function reportInsights(env, request, q){
  const {META_ACCESS_TOKEN:token,META_AD_ACCOUNT_ID:id,GRAPH_VERSION:v='v21.0'}=env
  if(!token||!/^\d+$/.test(id)||!/^v\d+\.0$/.test(v))return error(503,'Aguardando a autorização de leitura da conta de anúncios.')
  const account='act_'+id
- async function pages(edge,params){
-  const url=new URL('https://graph.facebook.com/'+v+'/'+edge)
+ async function pages(edge,params,version=v){
+  const url=new URL('https://graph.facebook.com/'+version+'/'+edge)
   url.search=new URLSearchParams({...params,limit:'500'}).toString()
   const seen=new Set(),out=[]
   for(;;){
@@ -138,6 +139,7 @@ export async function reportInsights(env, request, q){
   if(!isDay(since)||!isDay(until)||since>until||until>today)return error(400,'Confira as datas de início e fim do período.')
   const range={since,until}
   if(q.get("report")==="sales")return await salesReport({pages,account,view,range,publicationLinks})
+  if(q.get("report")==="distribution")return await distributionReport({pages,account,view,range,graphVersion:v})
   const prev=iso(Date.parse(since.slice(0,8)+'01')-86400000)
   const combined=panel&&needs('resultados')?{since:prev.slice(0,8)+'01',until}:range
   const base={use_unified_attribution_setting:'true',action_report_time:'impression'}

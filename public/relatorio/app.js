@@ -10,7 +10,9 @@ calendar:'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18',down:'M6 9l6 6 6-6',download:'M12 
 const icon=(k,n=20)=>'<svg width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon,22)))
 $('print').insertAdjacentHTML('afterbegin',icon('download',17))
-const salesMode=new URLSearchParams(location.search).get('mode')==='sales'
+const reportMode=new URLSearchParams(location.search).get('mode')
+const salesMode=reportMode==='sales'
+const distributionMode=reportMode==='distribution'
 let reportCurrency='BRL'
 const iso=n=>new Date((n-25569)*86400000).toISOString().slice(0,10),serial=s=>Math.round(Date.parse(s)/86400000)+25569,date=n=>iso(n).split('-').reverse().join('/'),month=n=>serial(iso(n).slice(0,8)+'01'),fmt=(x,d=0)=>x==null?'—':x.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}),cash=x=>x==null?'—':x.toLocaleString('pt-BR',{style:'currency',currency:reportCurrency}),pct=x=>x==null?'—':fmt(x,2)+'%',div=(a,b,k=1)=>b&&a!=null?a*k/b:null,esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const todayInSaoPaulo=()=>serial(new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}))
@@ -276,6 +278,16 @@ $('report').hidden=$('empty').hidden=true
 $('period').textContent='Personalizado'
 addPreset('Máximo',[serial('2023-01-01'),last])
 const account=$('account')
+if(distributionMode){
+ document.body.classList.add('distribution-mode')
+ $('pagePicker').value='distribution'
+ $('funnelTitle').innerHTML=icon('filter',22)+'Funil de distribuição'
+ $('breakdown').hidden=true
+ $('dailyChart').hidden=true
+ $('comparisonPanel').hidden=true
+ $('deliveryStats').hidden=true
+ $('resultsTitle').innerHTML=icon('chart',22)+'Resultados por campanha'
+}
 if(salesMode){
  document.body.classList.add('sales-mode')
  $('pagePicker').value='sales'
@@ -369,12 +381,16 @@ async function loadReport(goal){
   if(parent!==window)parent.postMessage({type:'metrik-report-account',account:account.value},location.origin)
   reportCurrency=account.selectedOptions[0]?.dataset.currency||'BRL'
   const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:'campaign',panel:'1',view:tab==='geral'?'overview':tab})
-  if(salesMode)params.set('report','sales')
+  if(distributionMode)params.set('report','distribution')
+  else if(salesMode)params.set('report','sales')
   else if(selectedGoal)params.set('goal',selectedGoal)
   const data=await requestReport(params)
   if(current!==requestSequence)return
   $('status').textContent='Meta Ads · '+date(lo)+' – '+date(hi)
-  if(salesMode){
+  if(distributionMode){
+   if(data.report!=='distribution')throw Error('O relatório de distribuição está temporariamente indisponível.')
+   renderDistribution(data,tab)
+  }else if(salesMode){
    if(data.report!=='sales')throw Error('O relatório de vendas está temporariamente indisponível.')
    renderSales(data,tab)
   }else{

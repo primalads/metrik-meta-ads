@@ -140,7 +140,7 @@ export default {
         return json({ accounts: await listAccounts(env, version) }, 200, cors);
       }
 
-      if (url.pathname === "/api/meta-report-status") return json({ ready: true, views: true, sales: true }, 200, cors);
+      if (url.pathname === "/api/meta-report-status") return json({ ready: true, views: true, sales: true, distribution: true }, 200, cors);
       const detailed = url.pathname === "/api/meta-report";
       if (!detailed && url.pathname !== "/api/meta-insights") return json({ error: "Rota não encontrada" }, 404, cors);
 

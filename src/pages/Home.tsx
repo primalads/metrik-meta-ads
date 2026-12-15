@@ -17,7 +17,6 @@ import {
   MessageCircle,
   MousePointer2,
   RefreshCw,
-  Rows3,
   ShoppingCart,
   Sparkles,
   Target,
@@ -27,7 +26,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  aggregateCampaigns,
   aggregateMetrics,
   combineParsedAdsFiles,
   filterRowsByPeriod,
@@ -84,7 +82,7 @@ const PERIOD_OPTIONS = [
 ] as const;
 
 type PeriodFilter = (typeof PERIOD_OPTIONS)[number]["value"];
-type DashboardPage = "overview" | "detail" | "sales" | "distribution";
+type DashboardPage = "overview" | "sales" | "distribution";
 
 function rowsDateRange(rows: AdRow[]): ParsedAdsFile["dateRange"] {
   const dates = rows.map((row) => row.date).filter((date): date is Date => date !== undefined).sort((a, b) => a.getTime() - b.getTime());
@@ -303,49 +301,6 @@ function DistributionPage({
   );
 }
 
-function CampaignTable({ rows, totals }: { rows: ReturnType<typeof aggregateCampaigns>; totals: AggregateMetrics }) {
-  const sorted = [...rows].sort((a, b) => (b.results ?? b.spend ?? 0) - (a.results ?? a.spend ?? 0));
-  if (!sorted.length) return <div className="empty-table">Carregue um ou mais arquivos para ver as campanhas.</div>;
-  const totalResults = totals.results ?? totals.forms ?? totals.purchases ?? totals.conversations ?? totals.contacts;
-  return (
-    <div className="table-scroll">
-      <table>
-        <thead><tr><th>Campanha</th><th>Investimento</th><th>Resultados</th><th>Custo / resultado</th></tr></thead>
-        <tbody>{sorted.map((campaign) => (
-          <tr key={campaign.campaign}>
-            <td><span className="campaign-dot" />{campaign.campaign}</td>
-            <td>{formatCurrency(campaign.spend)}</td>
-            <td>{formatCount(campaign.results ?? campaign.forms ?? campaign.purchases ?? campaign.conversations ?? campaign.contacts)}</td>
-            <td>{formatCurrency(campaign.costPerResult)}</td>
-          </tr>
-        ))}</tbody>
-        <tfoot><tr className="campaign-total-row">
-          <th scope="row">Total</th>
-          <td>{formatCurrency(totals.spend)}</td>
-          <td>{formatCount(totalResults)}</td>
-          <td>{formatCurrency(totals.costPerResult)}</td>
-        </tr></tfoot>
-      </table>
-    </div>
-  );
-}
-
-function SpendBars({ rows }: { rows: ReturnType<typeof aggregateCampaigns> }) {
-  const ordered = [...rows].filter((row) => row.spend !== undefined).sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0)).slice(0, 5);
-  const max = Math.max(1, ...ordered.map((row) => row.spend ?? 0));
-  if (!ordered.length) return <div className="chart-empty">O arquivo não contém valores de investimento por campanha.</div>;
-  return (
-    <div className="spend-bars">
-      {ordered.map((row, index) => (
-        <div className="spend-bar-row" key={row.campaign}>
-          <div className="spend-bar-label"><span title={row.campaign}>{row.campaign}</span><strong>{formatCurrency(row.spend)}</strong></div>
-          <div className="spend-bar-track"><i style={{ width: `${Math.max(3, ((row.spend ?? 0) / max) * 100)}%`, opacity: 1 - index * 0.08 }} /></div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function Home() {
   const fileInput = useRef<HTMLInputElement>(null);
   const customDateDialog = useRef<HTMLDialogElement>(null);
@@ -360,9 +315,10 @@ export default function Home() {
   const [source, setSource] = useState<"api" | "file">("api");
   const [fullReportReady, setFullReportReady] = useState<boolean | null>(null);
   const [salesReportReady, setSalesReportReady] = useState<boolean | null>(null);
+  const [distributionReportReady, setDistributionReportReady] = useState<boolean | null>(null);
   const needsLegacyMeta = source === "api" && (
     activePage === "overview" ? fullReportReady === false :
-    activePage === "sales" ? salesReportReady === false : true
+    activePage === "sales" ? salesReportReady === false : distributionReportReady === false
   );
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
@@ -411,7 +367,6 @@ export default function Home() {
     const previousRows = campaignFilter === "all" ? comparison.previous : comparison.previous.filter((row) => row.campaign === campaignFilter);
     return aggregateMetrics(previousRows);
   }, [data, rowsForAudience, period, campaignFilter]);
-  const campaignMetrics = useMemo(() => aggregateCampaigns(filteredRows), [filteredRows]);
   const campaigns = useMemo(() => data ? uniqueCampaigns(data.rows) : [], [data]);
 
   const loadInsights = useCallback(async (account: string, dates: ApiDateSelection, accountList: MetaAccount[]) => {
@@ -473,6 +428,7 @@ export default function Home() {
       controller.abort();
       setFullReportReady(false);
       setSalesReportReady(false);
+      setDistributionReportReady(false);
     }, 8000);
     fetch(`${META_API_BASE}/api/meta-report-status`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
@@ -480,11 +436,13 @@ export default function Home() {
         if (controller.signal.aborted) return;
         setFullReportReady(status?.ready === true && status?.views === true);
         setSalesReportReady(status?.ready === true && status?.sales === true);
+        setDistributionReportReady(status?.ready === true && status?.distribution === true);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setFullReportReady(false);
         setSalesReportReady(false);
+        setDistributionReportReady(false);
       })
       .finally(() => window.clearTimeout(timeout));
     return () => {
@@ -661,7 +619,9 @@ export default function Home() {
   const spendText = formatCurrency(metrics.spend);
   const spendIsLong = spendText.replace(/\s/g, "").length > 16;
   const isOverview = activePage === "overview";
-  const reportPage = activePage === "sales" && salesReportReady === true ? "sales" : isOverview && fullReportReady === true ? "overview" : null;
+  const reportPage = activePage === "distribution" && distributionReportReady === true ? "distribution"
+    : activePage === "sales" && salesReportReady === true ? "sales"
+    : isOverview && fullReportReady === true ? "overview" : null;
   const useFullReport = isApi && reportPage !== null;
   const overviewRows = audienceData && isApi
     ? filterRowsByPeriod(audienceData.rows, period).filter((row) => (!audienceId || row.adSet?.id === audienceId) && (campaignFilter === "all" || row.campaign === campaignFilter))
@@ -712,7 +672,6 @@ export default function Home() {
             <span>Páginas</span>
             <select value={activePage} onChange={(event) => changePage(event.target.value as DashboardPage)}>
               <option value="overview">Visão geral</option>
-              <option value="detail">Detalhamento</option>
               <option value="sales">Vendas</option>
               <option value="distribution">Distribuição</option>
             </select>
@@ -789,7 +748,7 @@ export default function Home() {
             metrics={metrics}
             previousMetrics={previousMetrics}
           />
-        ) : activePage !== "detail" ? (
+        ) : (
           <div className="overview-content">
             <div className="dashboard-frame">
               <MetaToolbar title="Vendas" {...toolbarProps} />
@@ -827,30 +786,6 @@ export default function Home() {
             </div>
 
           </div>
-        ) : (
-          <section className="detail-page" aria-label="Detalhamento por campanha">
-            <MetaToolbar title="Detalhamento" {...toolbarProps} />
-            <section className="client-strip" aria-label="Cliente">
-              <span className="client-icon"><Building2 size={18} /></span>
-              <div className="client-identity"><span>Cliente:</span><strong>{clientDisplayName}</strong></div>
-              <span className="client-period">{clientPeriodText}</span>
-            </section>
-            <div className="detail-page__intro">
-              <div><span className="eyebrow">DETALHAMENTO</span><h2>Desempenho por campanha</h2><p>Compare investimento, resultados e custo por campanha no período selecionado.</p></div>
-              <span className="period-note"><span className="status-dot" />{typeof appliedDates === "object" && appliedDateLabel ? appliedDateLabel : data ? formatDateRange(rowsDateRange(filteredRows) ?? data.dateRange) : waitingText}</span>
-            </div>
-            <div className="detail-layout">
-              <article className="panel detail-table-panel">
-                <div className="detail-panel-heading"><div><h3>Campanhas</h3><span>{campaignMetrics.length} campanhas no recorte</span></div><Rows3 size={17} /></div>
-                <CampaignTable rows={campaignMetrics} totals={metrics} />
-              </article>
-              <article className="panel detail-chart-panel">
-                <div className="detail-panel-heading"><div><h3>Investimento por campanha</h3><span>As cinco maiores parcelas do período</span></div><BarChart3 size={17} /></div>
-                <SpendBars rows={campaignMetrics} />
-              </article>
-            </div>
-            {data && data.missing.length > 0 && <div className="missing-note detail-missing"><Info size={15} /><span>{isApi ? "Métricas sem dados no período" : "Colunas não identificadas"}: {data.missing.join(", ")}.</span></div>}
-          </section>
         )}
       </main>
 
