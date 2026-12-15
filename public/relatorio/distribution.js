@@ -10,11 +10,11 @@ function renderDistributionSummary(m) {
     ["target","Visualizações de 75% do vídeo",fmt(m.video75),"#ffda24","#082154"]
   ];
   $("funnel").innerHTML = stages.map(([symbol,label,value,color,text],i)=>
-    '<div class="step" style="background:'+color+';color:'+text+';width:'+(100-i*9)+'%">'+icon(symbol)+'<div>'+label+'<strong>'+value+'</strong></div></div>'
+    '<div class="step" style="background:'+color+';color:'+text+';width:'+(100-i*9)+'%">'+icon(symbol,18)+'<div class="distribution-stage-label">'+label+'</div><strong>'+value+'</strong></div>'
   ).join("");
   const followers = m.followers === null ? '<div class="distribution-pair-empty" aria-hidden="true"></div>' :
-    '<div class="distribution-followers">'+distributionCostRow("users","Seguidores do Instagram",fmt(m.followers))+
-      distributionCostRow("target","Custo por seguidor",cash(div(m.spend,m.followers)))+'</div>';
+    '<div class="row plain distribution-followers"><i>'+icon("users")+'</i><div>Seguidores do Instagram<small>Custo por seguidor</small></div>'+
+      '<b>'+fmt(m.followers)+'<small>'+cash(div(m.spend,m.followers))+'</small></b></div>';
   $("metrics").innerHTML = followers+
     distributionCostRow("eye","CPM",cash(div(m.spend,m.impressions,1000)))+
     distributionCostRow("users","Custo por engajamento",cash(div(m.spend,m.engagement)))+
