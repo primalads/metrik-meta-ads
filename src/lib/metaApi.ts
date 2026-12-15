@@ -17,6 +17,7 @@ export const API_PERIOD_OPTIONS = [
   { value: "last_30d", label: "Últimos 30 dias" },
   { value: "this_month", label: "Este mês" },
   { value: "last_month", label: "Mês passado" },
+  { value: "maximum", label: "Máximo" },
 ] as const;
 
 export type ApiDatePreset = (typeof API_PERIOD_OPTIONS)[number]["value"];
@@ -151,6 +152,7 @@ export function insightToAdRow(row: MetaInsightRow, id: number): MetaAdRow {
   return {
     id,
     campaign: row.campaign_name?.trim() || "Campanha sem nome",
+    campaignId: row.campaign_id,
     ...(row.adset_id ? { adSet: { id: row.adset_id, name: row.adset_name?.trim() || row.adset_id } } : {}),
     date: parseIsoDay(row.date_start),
     spend: toNumber(row.spend),

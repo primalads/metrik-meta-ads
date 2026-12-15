@@ -56,6 +56,7 @@ import {
   type ApiDateSelection,
   type MetaAccount,
 } from "@/lib/metaApi";
+import OverviewReport from "./OverviewReport";
 import "@/metaApi.css";
 
 const STORAGE_ACCOUNT = "metrik.account";
@@ -77,7 +78,7 @@ function restoreApiDates(): ApiDateSelection {
     const [since, until] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
     if (since && until && isValidApiDateRange({ since, until })) return { since, until };
   }
-  return QUICK_PERIOD_OPTIONS.find((option) => option.value === preset)?.value ?? "last_7d";
+  return preset === "maximum" ? preset : QUICK_PERIOD_OPTIONS.find((option) => option.value === preset)?.value ?? "last_7d";
 }
 
 function formatApiRange({ since, until }: ApiDateRange): string {
@@ -506,7 +507,7 @@ export default function Home() {
     setAudienceId("");
   }
 
-  async function loadAudiences() {
+  const loadAudiences = useCallback(async () => {
     if (!loadedQuery) return;
     const current = requestId.current;
     setAudienceError("");
@@ -521,7 +522,13 @@ export default function Home() {
     } finally {
       if (current === requestId.current) setAudienceLoading(false);
     }
-  }
+  }, [loadedQuery]);
+
+  useEffect(() => {
+    if (activePage === "overview" && loadedQuery && !audienceData && !audienceError && !audienceLoading && !apiLoading && data?.rows.length) {
+      void loadAudiences();
+    }
+  }, [activePage, loadedQuery, audienceData, audienceError, audienceLoading, apiLoading, data, loadAudiences]);
 
   async function handleFiles(files?: File[]) {
     if (!files?.length) return;
@@ -605,7 +612,10 @@ export default function Home() {
     : "Nenhum arquivo importado";
   const spendText = formatCurrency(metrics.spend);
   const spendIsLong = spendText.replace(/\s/g, "").length > 16;
-  const isSalesPage = activePage === "sales";
+  const isOverview = activePage === "overview";
+  const overviewRows = audienceData && isApi
+    ? filterRowsByPeriod(audienceData.rows, period).filter((row) => (!audienceId || row.adSet?.id === audienceId) && (campaignFilter === "all" || row.campaign === campaignFilter))
+    : filteredRows;
   const roasText = metrics.roas === undefined ? "—" : `${formatRatio(metrics.roas)}x`;
   const toolbarProps = {
     data,
@@ -619,7 +629,7 @@ export default function Home() {
 
   return (
     <div
-      className={`app-shell${dragging ? " app-shell--dragging" : ""}`}
+      className={`app-shell${isOverview ? " app-shell--report" : ""}${dragging ? " app-shell--dragging" : ""}`}
       onDragOver={handleDragOver}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={handleDrop}
@@ -645,6 +655,7 @@ export default function Home() {
           </button>
         </nav>
         <div className="sidebar-divider" />
+        {isOverview && <div className="report-heading"><h1>Relatório de anúncios</h1><p>{clientName} · {clientPeriodText}</p></div>}
         <div className="api-panel" aria-busy={apiLoading}>
           <span className="sidebar-section-label">API META ADS</span>
           <label className="api-field">
@@ -689,6 +700,10 @@ export default function Home() {
             <span>{apiLoading ? "Buscando na Meta…" : "Atualizar dados"}</span>
           </button>
         </div>
+        {isOverview && <div className="report-local-filters">
+          {!isApi && <label className="api-field"><span>Período do arquivo</span><select value={period} onChange={(event) => setPeriod(event.target.value as PeriodFilter)}>{PERIOD_OPTIONS.map(({value, label}) => <option key={value} value={value}>{label}</option>)}</select></label>}
+          <label className="api-field"><span>Campanha</span><select value={campaignFilter} onChange={(event) => handleCampaignChange(event.target.value)} disabled={!data}><option value="all">Todas as campanhas</option>{campaigns.map((campaign) => <option key={campaign} value={campaign}>{campaign}</option>)}</select></label>
+        </div>}
         <button type="button" className="sidebar-secondary" onClick={() => fileInput.current?.click()} disabled={busy}>
           {busy ? <RefreshCw className="spin" size={13} /> : <CloudUpload size={13} />}
           <span>{busy ? "Lendo arquivos…" : "Importar CSV/XLSX (opcional)"}</span>
@@ -709,7 +724,9 @@ export default function Home() {
       <main className="workspace">
         {apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
         {error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
-        {activePage === "distribution" ? (
+        {isOverview ? (
+          <OverviewReport key={JSON.stringify([loadedQuery, data?.fileName, campaignFilter, audienceId])} rows={overviewRows} />
+        ) : activePage === "distribution" ? (
           <DistributionPage
             data={data}
             period={period}
@@ -724,14 +741,14 @@ export default function Home() {
           />
         ) : activePage !== "detail" ? (
           <div className="overview-content">
-            <div className={`dashboard-frame${isSalesPage ? "" : " dashboard-frame--overview"}`}>
-              <MetaToolbar title={isSalesPage ? "Vendas" : "Visão geral"} {...toolbarProps} />
+            <div className="dashboard-frame">
+              <MetaToolbar title="Vendas" {...toolbarProps} />
               <section className="client-strip" aria-label="Cliente">
                 <span className="client-icon"><Building2 size={18} /></span>
                 <div className="client-identity"><span>Cliente:</span><strong>{clientDisplayName}</strong></div>
                 <span className="client-period">{clientPeriodText}</span>
               </section>
-              <section className="dashboard-grid" aria-label={isSalesPage ? "Resumo de vendas Meta" : "Resumo de performance de anúncios"}>
+              <section className="dashboard-grid" aria-label="Resumo de vendas Meta">
                 <div className="top-metrics">
                   <MetricCard label="Impressões" value={formatCount(metrics.impressions)} helper="Exibições registradas" icon={<Activity size={16} />} />
                   <MetricCard label="Cliques" value={formatCount(metrics.clicks)} helper="Cliques no link" icon={<MousePointer2 size={16} />} />
@@ -739,9 +756,9 @@ export default function Home() {
                 <div className="left-stack">
                   <MetricCard label="Frequência" value={formatRatio(metrics.frequency)} helper="Exibições médias por pessoa" icon={<Users size={16} />} />
                   <MetricCard label="CPM" value={formatCurrency(metrics.cpm)} helper="Custo por mil impressões" icon={<BarChart3 size={16} />} />
-                  {!isSalesPage && <MetricCard label="CTR" value={formatPercent(metrics.ctr)} helper="Cliques ÷ impressões" icon={<MousePointer2 size={16} />} />}
+
                 </div>
-                {isSalesPage && <SemiGauge value={metrics.ctr} />}
+                <SemiGauge value={metrics.ctr} />
                 <article className="panel spend-card">
                   <div className="panel-heading">
                     <div><span className="eyebrow">INVESTIMENTO</span><h2>Valor gasto</h2></div>
@@ -750,24 +767,11 @@ export default function Home() {
                   <strong className={`spend-total${spendIsLong ? " spend-total--compact" : ""}`}>{spendText}</strong>
                   <div className="spend-meta"><span className="status-dot" />{data ? `${appliedDateLabel ?? periodLabel} · valores somados` : waitingText}</div>
                 </article>
-                <div className={`right-metrics${isSalesPage ? " right-metrics--sales" : " right-metrics--overview"}`}>
-                  {isSalesPage ? (
-                    <>
-                      <MetricCard label="Compra" value={formatCount(metrics.purchases)} helper={isApi ? "Compras registradas pela Meta" : "Compras identificadas no arquivo"} icon={<ShoppingCart size={15} />} />
-                      <MetricCard label="Custo por Compra" value={formatCurrency(metrics.costPerPurchase)} helper="Investimento ÷ compras" icon={<CircleHelp size={15} />} />
-                      <MetricCard label="Vendas via Meta" value={formatCurrency(metrics.revenue)} helper="Valor de conversão de compras" icon={<CircleDollarSign size={15} />} />
-                      <MetricCard label="ROAS Meta" value={roasText} helper="Vendas via Meta ÷ investimento" icon={<TrendingUp size={15} />} />
-                    </>
-                  ) : (
-                    <>
-                      <MetricCard label="Contatos" value={formatCount(metrics.contacts)} helper={<><span>Ações de contato</span><span className="lead-cost-line">Custo por contato: {formatCurrency(metrics.costPerContact)}</span></>} helperClassName="metric-card__helper--stacked" icon={<Users size={15} />} />
-                      <MetricCard label="Formulários" value={formatCount(metrics.forms)} helper={<><span>Leads de formulário</span><span className="lead-cost-line">Custo por formulário: {formatCurrency(metrics.costPerForm)}</span></>} helperClassName="metric-card__helper--stacked" icon={<FileSpreadsheet size={15} />} />
-                      <MetricCard label="Lead" value={formatCount(metrics.leads)} helper={<><span>Lead e CompleteRegistration do site</span><span className="lead-cost-line">Custo por Lead: {formatCurrency(metrics.costPerLead)}</span></>} helperClassName="metric-card__helper--stacked" icon={<Target size={15} />} />
-                      <MetricCard label="Conversas" value={formatCount(metrics.conversations)} helper={<><span>Conversas iniciadas</span><span className="lead-cost-line">Custo por conversa: {formatCurrency(metrics.costPerConversation)}</span></>} helperClassName="metric-card__helper--stacked" icon={<MessageCircle size={15} />} />
-                      <MetricCard label="Resultados" value={formatCount(metrics.results)} helper={metrics.results === undefined ? "Sem Contatos, Formulários ou Conversas identificados" : `Fonte: ${metrics.resultLabel.toLowerCase()}`} icon={<Sparkles size={15} />} />
-                      <MetricCard label="Custo / resultado" value={formatCurrency(metrics.costPerResult)} helper="Investimento ÷ resultados" icon={<CircleHelp size={15} />} />
-                    </>
-                  )}
+                <div className="right-metrics right-metrics--sales">
+                  <MetricCard label="Compra" value={formatCount(metrics.purchases)} helper={isApi ? "Compras registradas pela Meta" : "Compras identificadas no arquivo"} icon={<ShoppingCart size={15} />} />
+                  <MetricCard label="Custo por Compra" value={formatCurrency(metrics.costPerPurchase)} helper="Investimento ÷ compras" icon={<CircleHelp size={15} />} />
+                  <MetricCard label="Vendas via Meta" value={formatCurrency(metrics.revenue)} helper="Valor de conversão de compras" icon={<CircleDollarSign size={15} />} />
+                  <MetricCard label="ROAS Meta" value={roasText} helper="Vendas via Meta ÷ investimento" icon={<TrendingUp size={15} />} />
                 </div>
               </section>
             </div>
@@ -809,6 +813,7 @@ export default function Home() {
           </div>
           {dateError && <p className="api-filter-error" role="alert">{dateError}</p>}
           <div className="api-dialog-actions">
+            {isOverview && <button type="button" disabled={apiLoading || !accountId} onClick={() => { customDateDialog.current?.close(); handlePresetChange("maximum"); }}>Máximo</button>}
             <button type="button" onClick={() => customDateDialog.current?.close()}>Cancelar</button>
             <button type="submit" disabled={apiLoading || !accountId}>{apiLoading ? "Carregando dados…" : "Aplicar período"}</button>
           </div>

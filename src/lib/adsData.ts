@@ -28,6 +28,8 @@ export type MetricField =
 export interface AdRow {
   id: number;
   campaign: string;
+  campaignId?: string;
+  resultKind?: "conversations" | "contacts" | "forms" | "leads" | "purchases";
   date?: Date;
   spend?: number;
   impressions?: number;
@@ -486,6 +488,7 @@ export async function parseAdsFile(file: File): Promise<ParsedAdsFile> {
     rows.push({
       id: rowIndex,
       campaign,
+      resultKind: indicatorMetric === "engagements" || indicatorMetric === "videoViews75" ? undefined : indicatorMetric,
       date,
       spend,
       impressions,
