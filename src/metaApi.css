@@ -10,11 +10,6 @@
 .sidebar-secondary { width: fit-content; padding: 4px 8px; display: inline-flex; align-items: center; gap: 6px; color: #6e7b91; background: transparent; border: 0; font-size: 9px; font-weight: 600; }
 .sidebar-secondary:hover:not(:disabled) { color: #0866ff; }
 .loading-banner { margin: 8px 14px 0; padding: 9px 12px; display: flex; align-items: center; gap: 8px; color: #0b4fc4; background: #eef4ff; border: 1px solid #cfe0ff; border-radius: 8px; font-size: 11px; }
-@media (max-width: 900px) {
-  .api-panel { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
-  .api-panel .sidebar-section-label { display: none; }
-  .api-field { flex: 1 1 140px; }
-}
 
 .api-dates { min-width: 0; border: 0; margin: 0; padding: 0 2px; }
 .api-dates legend { padding: 0 0 4px; color: #647189; font-size: 11px; font-weight: 600; }
@@ -29,7 +24,19 @@
 .api-filter-error { margin: 0; color: #9f2821; font-size: 11px; }
 .api-panel .sidebar-secondary { font-size: 11px; }
 @media (max-width: 900px) {
-  .api-dates { flex: 1 1 200px; }
+  .api-panel {
+    flex: 1 0 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 6px;
+  }
+  .api-panel .sidebar-section-label { display: none; }
+  .api-panel > label.api-field, .api-panel > .api-dates { grid-column: 1 / -1; }
+  .api-panel > .sidebar-upload { grid-column: 2; }
+  .api-presets button { min-height: 32px; }
+  .api-custom-trigger small { display: none; }
 }
 
 .api-date-dialog {

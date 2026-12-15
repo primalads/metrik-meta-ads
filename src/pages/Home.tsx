@@ -61,6 +61,7 @@ import "@/metaApi.css";
 const STORAGE_ACCOUNT = "metrik.account";
 const STORAGE_PRESET = "metrik.preset";
 const STORAGE_CUSTOM_RANGE = "metrik.customRange";
+const QUICK_PERIOD_OPTIONS = API_PERIOD_OPTIONS.filter(({ value }) => value === "today" || value === "yesterday" || value === "last_7d");
 
 function readStored(key: string): string | null {
   try { return window.localStorage.getItem(key); } catch { return null; }
@@ -76,7 +77,7 @@ function restoreApiDates(): ApiDateSelection {
     const [since, until] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
     if (since && until && isValidApiDateRange({ since, until })) return { since, until };
   }
-  return API_PERIOD_OPTIONS.find((option) => option.value === preset)?.value ?? "last_30d";
+  return QUICK_PERIOD_OPTIONS.find((option) => option.value === preset)?.value ?? "last_7d";
 }
 
 function formatApiRange({ since, until }: ApiDateRange): string {
@@ -470,7 +471,7 @@ export default function Home() {
   function handlePresetChange(value: ApiDatePreset, compareWeek = false) {
     setApiDates(value);
     setPeriod(compareWeek ? "7d" : "all");
-    writeStored(STORAGE_PRESET, value);
+    if (!compareWeek) writeStored(STORAGE_PRESET, value);
     void loadInsights(accountId, value, accounts);
   }
 
@@ -656,7 +657,7 @@ export default function Home() {
           <fieldset className="api-dates">
             <legend>Período</legend>
             <div className="api-presets">
-              {API_PERIOD_OPTIONS.map(({ value, label }) => (
+              {QUICK_PERIOD_OPTIONS.map(({ value, label }) => (
                 <button key={value} type="button" aria-pressed={apiDates === value} disabled={apiLoading || !accountId} onClick={() => handlePresetChange(value)}>{label}</button>
               ))}
               <button type="button" className="api-custom-trigger" aria-haspopup="dialog" aria-controls="api-custom-range" data-selected={typeof apiDates !== "string"} onClick={openCustomDates}>
@@ -683,7 +684,7 @@ export default function Home() {
               {audienceError && <p className="api-filter-error" role="alert">{audienceError}</p>}
             </div>
           )}
-          <button type="button" className="sidebar-upload" onClick={() => void loadInsights(accountId, apiDates, accounts)} disabled={apiLoading || !accountId}>
+          <button type="button" className="sidebar-upload" aria-label="Atualizar dados" onClick={() => void loadInsights(accountId, apiDates, accounts)} disabled={apiLoading || !accountId}>
             {apiLoading ? <RefreshCw className="spin" size={17} /> : <DatabaseZap size={17} />}
             <span>{apiLoading ? "Buscando na Meta…" : "Atualizar dados"}</span>
           </button>
