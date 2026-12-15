@@ -116,6 +116,13 @@ export async function reportInsights(env, request, q){
  try{
   if(q.get('account')!==account)throw apiError(403)
   const level=q.get('level')||'campaign',panel=q.get('panel')==='1',aud=q.get('adset'),ad=q.get('ad')
+  const view=q.get('view')||'full'
+  if(!['full','overview','publico','anuncios','regiao','posicionamento','resultados'].includes(view))return error(400,'Aba do relatório inválida.')
+  const needs=name=>view==='full'||view===name
+  const detailOrEmpty=e=>{
+   if(view!=='full'&&e.status===429)throw e
+   return []
+  }
   if(!['campaign','adset'].includes(level)||[aud,ad].some(x=>x!==null&&!/^\d+$/.test(x)))return error(400,'Conta, nível, conjunto ou anúncio inválido.')
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'})
   const ago=n=>iso(Date.parse(today)-n*86400000)
@@ -128,7 +135,7 @@ export async function reportInsights(env, request, q){
   }
   if(!isDay(since)||!isDay(until)||since>until||until>today)return error(400,'Confira as datas de início e fim do período.')
   const range={since,until},prev=iso(Date.parse(since.slice(0,8)+'01')-86400000)
-  const combined=panel?{since:prev.slice(0,8)+'01',until}:range
+  const combined=panel&&needs('resultados')?{since:prev.slice(0,8)+'01',until}:range
   const base={use_unified_attribution_setting:'true',action_report_time:'impression'}
   const filters=[]
   if(aud)filters.push({field:'adset.id',operator:'IN',value:[aud]})
@@ -141,8 +148,8 @@ export async function reportInsights(env, request, q){
    pages(account+'/adsets',{fields:'id,effective_status,promoted_object,destination_type,optimization_goal,attribution_spec'}),
    get(ad?'ad':'adset',{...(ad?filter:{}),fields:fields+',adset_id,adset_name,optimization_goal,results,reach'}),
    ad?[]:get('campaign',{fields:fields+',results,reach,frequency'}),
-   get('ad',{fields:'ad_id,ad_name,adset_id,adset_name',time_increment:'all_days'},range).catch(()=>null),
-   pages(account+'/campaigns',{fields:'id,effective_status',effective_status:JSON.stringify(['ACTIVE'])}).catch(()=>null)
+   view==='full'?get('ad',{fields:'ad_id,ad_name,adset_id,adset_name',time_increment:'all_days'},range).catch(()=>null):[],
+   needs('overview')?pages(account+'/campaigns',{fields:'id,effective_status',effective_status:JSON.stringify(['ACTIVE'])}).catch(()=>null):null
   ])
   // Some historical rows are omitted by Meta when requesting results.
   const dayKey=d=>d.campaign_id+'|'+d.date_start
@@ -163,7 +170,7 @@ export async function reportInsights(env, request, q){
     const batch=ids.slice(start,start+50)
     const params={fields:'id,effective_status',filtering:JSON.stringify([{field:'ad.id',operator:'IN',value:batch}])}
     const items=await pages(account+'/ads',{...params,fields:params.fields+',creative{effective_object_story_id,object_story_id,instagram_permalink_url}'})
-     .catch(()=>pages(account+'/ads',params).catch(()=>null))
+     .catch(e=>e.status===429?null:pages(account+'/ads',params).catch(()=>null))
     if(items===null){active=null;break}
     for(const item of items){
      if(!batch.includes(item.id))continue
@@ -184,7 +191,7 @@ export async function reportInsights(env, request, q){
    if(!signals.has(d.adset_id))signals.set(d.adset_id,new Set())
    for(const k of ["contact","form","web"])if(count(d,k)>0)signals.get(d.adset_id).add(k)
   }
-  const adRequest=lookupAds()
+  const adRequest=view==='full'?lookupAds():null
   function kind(d){
    const k=classify(config.get(d.adset_id),d)
    if(k!=='unknown')return k
@@ -234,8 +241,8 @@ export async function reportInsights(env, request, q){
    let records,limited=false
    try{records=await get(dimLevel,{...args,fields:basic+metrics},range)}
    catch(e){
-    if(e.status!==502)return null
-    try{records=await get(dimLevel,{...args,fields:basic},range);limited=true}catch{return null}
+    if(e.status!==502){detailOrEmpty(e);return null}
+    try{records=await get(dimLevel,{...args,fields:basic},range);limited=true}catch(e){detailOrEmpty(e);return null}
    }
    const rows=[]
    for(const d of records){
@@ -247,13 +254,17 @@ export async function reportInsights(env, request, q){
    }
    return rows
   }
+  const demographic=needs('publico')&&!unique&&selected!=='profile'
+  const detailLevel=view==='publico'?'adset':'ad'
+  const detailFields=fields+',adset_id,adset_name,reach'+(detailLevel==='ad'?',ad_id,ad_name':'')+(selected==='profile'?',results':'')
   const [reach,details,campReach,setReach,regions,placements]=eligible.length&&canReport?await Promise.all([
-   aggregate('account','reach,frequency').catch(()=>[]),
-   auds.length?get('ad',{...only,fields:fields+',adset_id,adset_name,ad_id,ad_name,reach'+(selected==='profile'?',results':''),...(!unique&&selected!=='profile'?{breakdowns:'age,gender'}:{}),time_increment:changes?'1':'all_days'},range).catch(()=>[]):[],
-   unique?aggregate('campaign','campaign_id,reach'):[],
-   unique?aggregate('adset','adset_id,reach'):[],
-   splitBy('region'),splitBy('publisher_platform,platform_position')
-  ]):[[],[],[],[]]
+   (needs('overview')||view==='resultados'&&unique)?aggregate('account','reach,frequency').catch(()=>[]):[],
+   auds.length&&(needs('anuncios')||view==='publico'&&demographic)?get(detailLevel,{...only,fields:detailFields,...(demographic?{breakdowns:'age,gender'}:{}),time_increment:changes?'1':'all_days'},range).catch(detailOrEmpty):[],
+   unique&&needs('overview')?aggregate('campaign','campaign_id,reach').catch(detailOrEmpty):[],
+   unique&&needs('publico')?aggregate('adset','adset_id,reach').catch(detailOrEmpty):[],
+   needs('regiao')?splitBy('region'):null,
+   needs('posicionamento')?splitBy('publisher_platform,platform_position'):null
+  ]):[[],[],[],[],null,null]
   const uniqueReach={campaign:Object.fromEntries(campReach.map(d=>[d.campaign_id,+d.reach])),set:Object.fromEntries(setReach.map(d=>[d.adset_id,+d.reach]))}
   const unknownSpend=inPeriod.filter(d=>kind(d)==='other').reduce((n,d)=>n+Number(d.spend),0)
   const names=[[],[],[],[]]
@@ -266,7 +277,7 @@ export async function reportInsights(env, request, q){
    if(a.slice(0,10).some(n=>n!==null&&!Number.isFinite(n)))throw apiError(502)
    return a
   }
-  const setRows=chosen.filter(d=>!d.adset_id.startsWith("campaign:")).map(d=>row(d,kind(d)))
+  const setRows=needs('publico')?chosen.filter(d=>!d.adset_id.startsWith("campaign:")).map(d=>row(d,kind(d))):[]
   let rows=chosen.map(d=>row(d,kind(d)))
   if(!aud&&!ad&&level==='campaign'){
    const simple=new Set()
@@ -278,12 +289,13 @@ export async function reportInsights(env, request, q){
    chosen.forEach((d,i)=>{if(!simple.has(d.campaign_id+'|'+d.date_start))rows.push(row(d,kind(d)))})
   }
   const attribution=[...new Set(auds.map(a=>JSON.stringify(config.get(a)?.attribution_spec||[])))]
-  const adMetadata=await adRequest
+  if(view==='anuncios')for(const d of details)if(d.ad_id)ads.set(d.ad_id,d.ad_name)
+  const adMetadata=adRequest?await adRequest:view==='anuncios'?await lookupAds():{links:{},active:null}
   const active={
    campaigns:activeCampaigns?.filter(d=>d.effective_status==='ACTIVE').map(d=>d.id)??null,
    audiences:info.filter(d=>d.effective_status==='ACTIVE').map(d=>d.id),
    ads:adList===null?null:adMetadata.active
   }
-  return Response.json({links:adMetadata.links,active,ads:[...ads],regions,placements,absent,account,level,names,rows,setRows,details:details.map(d=>row(d,detailKind(d))),audiences:[...options],since,until,reach:reach[0]?.reach==null?null:Number(reach[0].reach),frequency:reach[0]?.frequency==null?null:Number(reach[0].frequency),attribution,groups,selected,uniqueReach,unknownSpend},{headers})
+  return Response.json({view,links:adMetadata.links,active,ads:[...ads],regions,placements,absent,account,level,names,rows,setRows,details:details.map(d=>row(d,detailKind(d))),audiences:[...options],since,until,reach:reach[0]?.reach==null?null:Number(reach[0].reach),frequency:reach[0]?.frequency==null?null:Number(reach[0].frequency),attribution,groups,selected,uniqueReach,unknownSpend},{headers})
  }catch(e){return e.status?error(e.status,e.message):error(502,'Não foi possível consultar a Meta. Tente novamente em alguns instantes.')}
 }

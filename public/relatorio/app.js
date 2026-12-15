@@ -28,25 +28,19 @@ $('period').onclick=()=>{
  }
  dialog.showModal()
 }
-$('dates').onsubmit=e=>{e.preventDefault();let a=serial($('start').value),b=serial($('end').value);if(b<a)return $('error').textContent='O fim deve ser igual ou posterior ao início.';lo=a;hi=b;$('dialog').close();loadReport()}
-function syncSection(scroll){
- const links=Array.from(document.querySelectorAll('nav a'))
- const selected=links.find(a=>a.hash===location.hash)||links[0]
- if(location.hash!==selected.hash)history.replaceState(history.state,'',location.pathname+location.search+selected.hash)
- links.forEach(a=>{
-  a.classList.toggle('on',a===selected)
-  if(a===selected)a.setAttribute('aria-current','location')
+$('dates').onsubmit=e=>{e.preventDefault();let a=serial($('start').value),b=serial($('end').value);if(b<a)return $('error').textContent='O fim deve ser igual ou posterior ao início.';lo=a;hi=b;$('dialog').close();refreshPeriod()}
+function currentTab(){
+ return Array.from(document.querySelectorAll('nav a')).find(a=>a.hash===location.hash)?.hash.slice(1)||'geral'
+}
+function syncSection(){
+ const tab=currentTab()
+ document.querySelectorAll('nav a').forEach(a=>{
+  const selected=a.hash==='#'+tab
+  a.classList.toggle('on',selected)
+  if(selected)a.setAttribute('aria-current','page')
   else a.removeAttribute('aria-current')
  })
- if(scroll&&selected.hash!=='#geral'){
-  const section=document.getElementById(selected.hash.slice(1))
-  if(parent!==window && section)parent.postMessage({type:'metrik-report-scroll',top:section.getBoundingClientRect().top},location.origin)
-  else section?.scrollIntoView()
- }
-}
-if(typeof window!=='undefined'){
- syncSection(false)
- window.addEventListener('hashchange',()=>syncSection(true))
+ document.querySelectorAll('[data-report-panel]').forEach(panel=>{panel.hidden=panel.dataset.reportPanel!==tab})
 }
 const goals={
  reach:['Alcance','Custo por mil alcançados','Frequência','Alcance'],
@@ -108,6 +102,7 @@ const kinds={...goals,whatsapp:['Conversas iniciadas','Custo por conversa','Conv
 let reportData={setRows:[],details:[]},scope='all',metric,costName,rateName
 const included=r=>r[14]!=='other'&&(scope==='all'||r[14]===scope)
 function render(){
+const tab=currentTab()
 $('period').innerHTML=icon('calendar',18)+'Personalizado'+icon('down',16)
 const period=rows.filter(r=>r[0]>=lo&&r[0]<=hi)
 const active=Object.keys(kinds).filter(k=>k!=='all'&&period.some(r=>r[14]===k))
@@ -142,6 +137,9 @@ $('empty').hidden=!!rs.length
 $('empty').textContent=reportData.unknownSpend?'A Meta informou gastos, mas não identificou o resultado principal.':'Sem dados para o período selecionado.'
 $('report').hidden=!rs.length
 if(!rs.length){daily=[];return}
+let z=total(rs)
+if(isReach()){z.t=reportData.reach;z.cost=div(z.s,z.t,1000);z.conv=reportData.frequency}
+if(tab==='geral'){
 tabs[1].textContent=metric+' × '+costName.toLowerCase()
 const campaignGroups=group(rs.filter(r=>activeEntities.campaigns?.has(r[16])),r=>JSON.stringify([r[16],r[15],r[14]])).sort((a,b)=>b[1].s-a[1].s)
 setRanking('campaigns','campaigns','Campanhas ativas',campaignGroups.length?table(['Campanha','Tipo de resultado','Investimento','Resultados','Custo por resultado'],campaignGroups.map(([key,d])=>{
@@ -153,8 +151,7 @@ $('method').textContent='O custo médio divide o investimento das campanhas sele
 if(isReach())$('method').textContent='O alcance do período vem da Meta e considera pessoas únicas. Os alcances das campanhas não devem ser somados. O custo é calculado por mil pessoas alcançadas.'
 if(hasChat)$('method').textContent+=' Conversas iniciadas são eventos de mensagem, não pessoas únicas.'
 $('delivery').textContent=reportData.reach===null?'Alcance e frequência indisponíveis para a combinação de objetivos.':'Selecione '+overall[0].toLowerCase()+' para ver o alcance e a frequência do período.'
-let z=total(rs),days=new Map(group(rs,r=>r[0]));daily=[...days.keys()].sort((a,b)=>a-b).map(n=>({n,...days.get(n)}))
-if(isReach()){z.t=reportData.reach;z.cost=div(z.s,z.t,1000);z.conv=reportData.frequency}
+const days=new Map(group(rs,r=>r[0]));daily=[...days.keys()].sort((a,b)=>a-b).map(n=>({n,...days.get(n)}))
 const showReach=reportData.reach!==null&&(scope==='all'||active.length===1)
 const stages=[
  ['money','Valor gasto',cash(z.s),'#10328c'],
@@ -179,6 +176,9 @@ $('metrics').innerHTML=costs.map(([symbol,label,value,key,hint],i)=>{
 }).join('')
 const windows=(reportData.attribution||[]).map(s=>JSON.parse(s).map(a=>a.window_days+' d '+({CLICK_THROUGH:'clique',VIEW_THROUGH:'visualização',ENGAGED_VIDEO_VIEW:'visualização engajada'}[a.event_type]||a.event_type)).join(', ')).filter(Boolean)
 $('method').textContent+=' Atribuição do conjunto de anúncios'+(windows.length?' ('+windows.join(' / ')+')':'')+'.'
+chart()
+}
+if(tab==='publico'){
 function by(k){
  return group(reportData.details.filter(included),r=>names[k-1][r[k]]).sort((a,b)=>b[1].t-a[1].t||b[1].s-a[1].s)
 }
@@ -188,12 +188,16 @@ setGroups.sort((a,b)=>b[1].t-a[1].t||b[1].s-a[1].s)
 const audienceNames=new Map(reportData.audiences)
 setRanking('aud','audiences','Conjuntos ativos',setGroups.length?table(['Conjunto de anúncios',metric,costName],setGroups.map(([id,d])=>[audienceNames.get(id)||id,fmt(d.t),cash(d.cost)])):'','Nenhum conjunto ativo com dados neste período.')
 $('demo').hidden=isReach()||goalKey()==='profile'||!reportData.details.length;$('demo').innerHTML=[3,4].map(k=>'<div><h3>'+(k===3?'Idade':'Gênero')+' · '+metric.toLowerCase()+'</h3>'+(z.t?by(k).filter(a=>a[1].t).map(([s,d])=>'<div class="flex">'+esc(({Unknown:'Não informado',Male:'Masculino',Female:'Feminino'})[s]||s)+'<b>'+pct(d.t*100/z.t)+'</b></div><div class="bar"><div style="width:'+d.t*100/z.t+'%"></div></div>').join(''):'Sem resultados no período')+'</div>').join('')
-renderAds()
+}
+if(tab==='anuncios')renderAds()
+if(tab==='resultados'){
 $('res').innerHTML=table(['Mês/ano','Valor gasto',metric,costName,rateName],[...(isReach()?[]:group(rs,r=>iso(r[0]).slice(0,7))).sort().map(([s,d])=>[s.split('-').reverse().join('/'),d]),['Total geral',z]].map(([s,d])=>[s,cash(d.s),fmt(d.t),cash(d.cost),rateFmt(d.conv)]))
-$('res').closest?.('section')?.toggleAttribute('hidden',isReach())
-renderSplit('regions',reportData.regions,z)
-renderSplit('placements',reportData.placements,z)
-compare(z);chart()}
+$('res').hidden=isReach()
+compare(z)
+}
+if(tab==='regiao')renderSplit('regions',reportData.regions,z)
+if(tab==='posicionamento')renderSplit('placements',reportData.placements,z)
+}
 function adLinks(id,name){
  if(!/^\d+$/.test(id)||!/^act_\d+$/.test(reportData.account))return {title:esc(name),links:''}
  const data=reportData.links?.[id]||{}
@@ -282,7 +286,7 @@ for(const [id,label] of quickDates){
   lo=presets[label][0]+shift
   hi=presets[label][1]+shift
   $('end').max=$('start').max=iso(current)
-  loadReport()
+  refreshPeriod()
  }
 }
 function syncDates(busy){
@@ -301,7 +305,31 @@ async function read(url){
  if(!res.ok)throw Error(data.message||data.error||'A Meta não retornou os dados.')
  return data
 }
+const reportRequests=new Map()
+const REPORT_CACHE_MS=2*60*1000
+let requestSequence=0, accountRequest, selectedGoal
+function requestReport(params){
+ const key=params.toString(), now=Date.now()
+ const cached=reportRequests.get(key)
+ if(cached&&cached.expires>now)return cached.promise
+ for(const [oldKey,entry] of reportRequests)if(entry.expires<=now)reportRequests.delete(oldKey)
+ const entry={expires:now+REPORT_CACHE_MS,promise:null}
+ entry.promise=read('/api/meta-report?'+key).catch(error=>{
+  if(reportRequests.get(key)===entry)reportRequests.delete(key)
+  throw error
+ })
+ reportRequests.set(key,entry)
+ return entry.promise
+}
+function refreshPeriod(){
+ selectedGoal=undefined
+ scope='all'
+ loadReport()
+}
 async function loadReport(goal){
+ if(typeof goal==='string'){selectedGoal=goal;scope='all'}
+ const current=++requestSequence,tab=currentTab()
+ syncSection()
  syncDates(true)
  $('report').hidden=$('empty').hidden=$('notice').hidden=$('basis').hidden=true
  $('scope').replaceChildren()
@@ -309,39 +337,48 @@ async function loadReport(goal){
  $('status').textContent='Consultando a Meta…'
  $('period').title='Escolher período personalizado · '+date(lo)+' – '+date(hi)
  try{
- if(!account.value.startsWith('act_')){
- const list=await read('/api/meta-accounts')
- const accounts=list.accounts||[]
- account.replaceChildren(...accounts.map(a=>new Option(a.name+(a.currency?' · '+a.currency:''),a.id)))
- accounts.forEach(a=>{account.querySelector('option[value="'+a.id+'"]').dataset.currency=a.currency||'BRL'})
- const saved=localStorage.getItem('metrik.account')
- account.value=accounts.some(a=>a.id===saved)?saved:(accounts.find(a=>a.status===1)?.id||accounts[0]?.id||'')
- if(!account.value)throw Error('Nenhuma conta de anúncios disponível.')
- }
- reportCurrency=account.selectedOptions[0]?.dataset.currency||'BRL'
- const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:'campaign',panel:'1'})
- if(typeof goal==='string')params.set('goal',goal)
- const data=await read('/api/meta-report?'+params)
- reportData=data;names=data.names;rows=data.rows
- activeEntities=Object.fromEntries(Object.entries(data.active||{}).map(([key,ids])=>[key,Array.isArray(ids)?new Set(ids):null]))
- $('status').textContent='Meta Ads · '+date(lo)+' – '+date(hi)
- scope='all';render();requestAnimationFrame(()=>syncSection(true))
- localStorage.setItem('metrik.account',account.value)
- localStorage.setItem('metrik.preset','custom')
- localStorage.setItem('metrik.customRange',iso(lo)+'/'+iso(hi))
- if(parent!==window)parent.postMessage({type:'metrik-report-query',account:account.value,since:iso(lo),until:iso(hi)},location.origin)
+  if(!account.value.startsWith('act_')){
+   accountRequest??=read('/api/meta-accounts').finally(()=>{accountRequest=undefined})
+   const list=await accountRequest
+   if(current!==requestSequence)return
+   const accounts=list.accounts||[]
+   account.replaceChildren(...accounts.map(a=>{
+    const option=new Option(a.name+(a.currency?' · '+a.currency:''),a.id)
+    option.dataset.currency=a.currency||'BRL'
+    return option
+   }))
+   const saved=localStorage.getItem('metrik.account')
+   account.value=accounts.some(a=>a.id===saved)?saved:(accounts.find(a=>a.status===1)?.id||accounts[0]?.id||'')
+   if(!account.value)throw Error('Nenhuma conta de anúncios disponível.')
+  }
+  reportCurrency=account.selectedOptions[0]?.dataset.currency||'BRL'
+  const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:'campaign',panel:'1',view:tab==='geral'?'overview':tab})
+  if(selectedGoal)params.set('goal',selectedGoal)
+  const data=await requestReport(params)
+  if(current!==requestSequence)return
+  reportData=data;names=data.names;rows=data.rows
+  activeEntities=Object.fromEntries(Object.entries(data.active||{}).map(([key,ids])=>[key,Array.isArray(ids)?new Set(ids):null]))
+  $('status').textContent='Meta Ads · '+date(lo)+' – '+date(hi)
+  render()
+  localStorage.setItem('metrik.account',account.value)
+  localStorage.setItem('metrik.preset','custom')
+  localStorage.setItem('metrik.customRange',iso(lo)+'/'+iso(hi))
+  if(parent!==window)parent.postMessage({type:'metrik-report-query',account:account.value,since:iso(lo),until:iso(hi)},location.origin)
  }catch(e){
- $('status').textContent='Meta Ads · Consulta indisponível'
- $('notice').hidden=false
- $('detail').textContent=e instanceof TypeError?'Falha de conexão. Tente novamente.':e.message
+  if(current!==requestSequence)return
+  $('status').textContent='Meta Ads · Consulta indisponível'
+  $('notice').hidden=false
+  $('detail').textContent=e instanceof TypeError?'Falha de conexão. Tente novamente.':e.message
  }finally{
- syncDates(false)
- $('period').disabled=false;account.disabled=!account.value.startsWith('act_')
+  if(current===requestSequence){
+   syncDates(false)
+   $('period').disabled=false;account.disabled=!account.value.startsWith('act_')
+  }
  }
 }
 $('end').max=iso(today);$('start').max=iso(today)
-$('retry').onclick=loadReport
-account.onchange=()=>loadReport()
+$('retry').onclick=()=>loadReport()
+account.onchange=refreshPeriod
 const storedRange=localStorage.getItem('metrik.customRange')
 const savedDates=localStorage.getItem('metrik.preset')
 if(savedDates==='custom'&&/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(storedRange||'')){[lo,hi]=storedRange.split('/').map(serial)}
@@ -350,4 +387,12 @@ else if(savedDates==='yesterday')lo=hi=last
 if(parent!==window){
  new ResizeObserver(()=>{parent.postMessage({type:'metrik-report-height',height: document.body.getBoundingClientRect().height},location.origin)}).observe(document.body)
 }
+document.querySelectorAll('nav a').forEach(link=>link.addEventListener('click',event=>{
+ if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
+ event.preventDefault()
+ if(location.hash===link.hash||(!location.hash&&link.hash==='#geral'))return
+ history.pushState(null,'',link.hash)
+ loadReport()
+}))
+window.addEventListener('hashchange',()=>loadReport())
 loadReport()

@@ -368,7 +368,8 @@ export default function Home() {
   const [activePage, setActivePage] = useState<DashboardPage>("overview");
   const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? "Período completo";
   const [source, setSource] = useState<"api" | "file">("api");
-  const [fullReportReady, setFullReportReady] = useState(false);
+  const [fullReportReady, setFullReportReady] = useState<boolean | null>(null);
+  const needsLegacyMeta = source === "api" && (activePage !== "overview" || fullReportReady === false);
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
   const [apiDates, setApiDates] = useState<ApiDateSelection>(restoreApiDates);
@@ -386,6 +387,7 @@ export default function Home() {
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const requestId = useRef(0);
+  const legacyRequestKey = useRef("");
 
   const audienceOptions = useMemo(() => {
     const choices = new Map<string, string>();
@@ -416,6 +418,7 @@ export default function Home() {
 
   const loadInsights = useCallback(async (account: string, dates: ApiDateSelection, accountList: MetaAccount[]) => {
     if (!account) return;
+    legacyRequestKey.current = JSON.stringify([account, dates]);
     const current = ++requestId.current;
     setApiLoading(true);
     setAudienceLoading(false);
@@ -442,49 +445,60 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (!needsLegacyMeta || accounts.length) return;
     let cancelled = false;
-    (async () => {
-      setAccountsLoading(true);
-      try {
-        const list = await fetchMetaAccounts();
-        if (cancelled) return;
-        setAccounts(list);
-        const stored = readStored(STORAGE_ACCOUNT);
-        const initial = list.find((item) => item.id === stored)?.id ?? list.find((item) => item.status === 1)?.id ?? list[0]?.id ?? "";
-        setAccountId(initial);
-        if (initial) void loadInsights(initial, apiDates, list);
-        else setError("Nenhuma conta de anúncios liberada para o token. Atribua contas ao usuário do sistema no Gerenciador de Negócios.");
-      } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? `API Meta indisponível: ${cause.message} Você ainda pode importar um CSV.` : "API Meta indisponível.");
-      } finally {
-        if (!cancelled) setAccountsLoading(false);
-      }
-    })();
+    setAccountsLoading(true);
+    fetchMetaAccounts().then((list) => {
+      if (cancelled) return;
+      setAccounts(list);
+      const stored = readStored(STORAGE_ACCOUNT);
+      const initial = list.find((item) => item.id === stored)?.id ?? list.find((item) => item.status === 1)?.id ?? list[0]?.id ?? "";
+      setAccountId(initial);
+      if (!initial) setError("Nenhuma conta de anúncios liberada para o token.");
+    }).catch((cause) => {
+      if (!cancelled) setError(cause instanceof Error ? `API Meta indisponível: ${cause.message} Você ainda pode importar um CSV.` : "API Meta indisponível.");
+    }).finally(() => {
+      if (!cancelled) setAccountsLoading(false);
+    });
     return () => { cancelled = true; };
-    // carrega uma vez ao abrir a página
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [needsLegacyMeta, accounts.length]);
+
+  useEffect(() => {
+    if (!needsLegacyMeta || !accountId || !accounts.length) return;
+    const key = JSON.stringify([accountId, apiDates]);
+    if (legacyRequestKey.current !== key) void loadInsights(accountId, apiDates, accounts);
+  }, [needsLegacyMeta, accountId, apiDates, accounts, loadInsights]);
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setFullReportReady(false);
+    }, 8000);
     fetch(`${META_API_BASE}/api/meta-report-status`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
-      .then((status) => { if (status?.ready === true) setFullReportReady(true); })
-      .catch(() => {});
-    return () => controller.abort();
+      .then((status) => {
+        if (!controller.signal.aborted) setFullReportReady(status?.ready === true && status?.views === true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFullReportReady(false);
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
   function handleAccountChange(value: string) {
     setAccountId(value);
     writeStored(STORAGE_ACCOUNT, value);
-    void loadInsights(value, apiDates, accounts);
   }
 
   function handlePresetChange(value: ApiDatePreset, compareWeek = false) {
     setApiDates(value);
     setPeriod(compareWeek ? "7d" : "all");
     if (!compareWeek) writeStored(STORAGE_PRESET, value);
-    void loadInsights(accountId, value, accounts);
   }
 
   function openCustomDates() {
@@ -510,7 +524,6 @@ export default function Home() {
     writeStored(STORAGE_CUSTOM_RANGE, `${range.since}/${range.until}`);
     writeStored(STORAGE_PRESET, "custom");
     customDateDialog.current?.close();
-    void loadInsights(accountId, range, accounts);
   }
 
   function handleCampaignChange(value: string) {
@@ -535,11 +548,6 @@ export default function Home() {
     }
   }, [loadedQuery]);
 
-  useEffect(() => {
-    if (activePage === "overview" && !fullReportReady && loadedQuery && !audienceData && !audienceError && !audienceLoading && !apiLoading && data?.rows.length) {
-      void loadAudiences();
-    }
-  }, [activePage, fullReportReady, loadedQuery, audienceData, audienceError, audienceLoading, apiLoading, data, loadAudiences]);
 
   async function handleFiles(files?: File[]) {
     if (!files?.length) return;
@@ -582,7 +590,8 @@ export default function Home() {
     setCampaignFilter("all");
     setPeriod("all");
     setError("");
-    if (accountId) void loadInsights(accountId, apiDates, accounts);
+    legacyRequestKey.current = "";
+    setSource("api");
   }
 
   function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -624,7 +633,7 @@ export default function Home() {
   const spendText = formatCurrency(metrics.spend);
   const spendIsLong = spendText.replace(/\s/g, "").length > 16;
   const isOverview = activePage === "overview";
-  const useFullReport = isOverview && isApi && fullReportReady;
+  const useFullReport = isOverview && isApi && fullReportReady === true;
   const overviewRows = audienceData && isApi
     ? filterRowsByPeriod(audienceData.rows, period).filter((row) => (!audienceId || row.adSet?.id === audienceId) && (campaignFilter === "all" || row.campaign === campaignFilter))
     : filteredRows;
@@ -740,8 +749,8 @@ export default function Home() {
             if (account === accountId && typeof apiDates !== "string" && dates.since === apiDates.since && dates.until === apiDates.until) return;
             setAccountId(account);
             setApiDates(dates);
+            setLastCustomRange(dates);
             setPeriod("all");
-            void loadInsights(account, dates, accounts);
           }} />
         ) : isOverview ? (
           <OverviewReport key={JSON.stringify([loadedQuery, data?.fileName, campaignFilter, audienceId])} rows={overviewRows} />
