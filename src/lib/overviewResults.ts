@@ -51,6 +51,9 @@ export function summarizeOverview(items: ReturnType<typeof classifyOverviewRows>
   for (const { kind, count } of included) {
     if (kind !== undefined) counts.set(kind, (counts.get(kind) ?? 0) + (count ?? 0));
   }
+  if (selection === "all" && [...counts.values()].some((value) => value > 0)) {
+    for (const [kind, value] of counts) if (value === 0) counts.delete(kind);
+  }
   const count = counts.size ? [...counts.values()].reduce((sum, value) => sum + value, 0) : undefined;
   const kind = selection === "all" ? (counts.size === 1 ? counts.keys().next().value : undefined) : selection;
   const metrics = aggregateMetrics(included.map(({ row }) => row));

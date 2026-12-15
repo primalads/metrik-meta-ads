@@ -13,6 +13,11 @@ describe("resultados da visão geral", () => {
     const view = summarizeOverview(classifyOverviewRows(rows.slice(0, 2)));
     expect(view).toMatchObject({ kind: "conversations", count: 10, cost: 10 });
   });
+  it("não cria uma aba de outro tipo quando ele tem zero eventos", () => {
+    const view = summarizeOverview(classifyOverviewRows([rows[0], { id: 6, campaign: "Contatos", spend: 10, contacts: 0 }]));
+    expect(view.kind).toBe("conversations");
+    expect([...view.counts.keys()]).toEqual(["conversations"]);
+  });
   it("soma um evento por conjunto e recalcula os indicadores na aba escolhida", () => {
     const classified = classifyOverviewRows(rows);
     const total = summarizeOverview(classified);

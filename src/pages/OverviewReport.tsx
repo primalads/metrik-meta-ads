@@ -11,7 +11,8 @@ export default function OverviewReport({ rows }: { rows: OverviewRow[] }) {
   const active = selection !== "all" && totals.counts.has(selection) ? selection : "all";
   const view = useMemo(() => active === "all" ? totals : summarizeOverview(classified, active), [active, classified, totals]);
   const { metrics, kind, count, cost, rate } = view;
-  const result = kind ? resultTypes[kind] : { label: totals.counts.size > 1 ? "Resultados totais" : "Resultados", cost: totals.counts.size > 1 ? "Custo por resultado total" : "Custo por resultado" };
+  const hasMultipleResults = totals.counts.size > 1 && (totals.count ?? 0) > 0;
+  const result = kind ? resultTypes[kind] : { label: hasMultipleResults ? "Resultados totais" : "Resultados", cost: hasMultipleResults ? "Custo por resultado total" : "Custo por resultado" };
 
   const steps = [
     ["Valor gasto", formatCurrency(metrics.spend)],
@@ -44,7 +45,7 @@ export default function OverviewReport({ rows }: { rows: OverviewRow[] }) {
 
   return (
     <div className="report-content">
-      {totals.counts.size > 1 && (
+      {hasMultipleResults && (
         <div className="report-result-switcher" role="group" aria-label="Tipo de resultado">
           <button type="button" aria-pressed={active === "all"} onClick={() => setSelection("all")}>
             Resultados totais <strong>{formatCount(totals.count)}</strong>
