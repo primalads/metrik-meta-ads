@@ -12,9 +12,10 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afte
 $('print').insertAdjacentHTML('afterbegin',icon('download',17))
 let reportCurrency='BRL'
 const iso=n=>new Date((n-25569)*86400000).toISOString().slice(0,10),serial=s=>Math.round(Date.parse(s)/86400000)+25569,date=n=>iso(n).split('-').reverse().join('/'),month=n=>serial(iso(n).slice(0,8)+'01'),fmt=(x,d=0)=>x==null?'—':x.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d}),cash=x=>x==null?'—':x.toLocaleString('pt-BR',{style:'currency',currency:reportCurrency}),pct=x=>x==null?'—':fmt(x,2)+'%',div=(a,b,k=1)=>b&&a!=null?a*k/b:null,esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const today=serial(new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'})),last=today-1
-let rows,names,lo=last-6,hi=last,daily=[],mode=0
-const presets={'Este mês':[month(today),Math.max(month(today),last)],'Hoje':[today,today],'Ontem':[last,last],'Últimos 7 dias':[last-6,last],'Últimos 30 dias':[last-29,last],'Mês passado':[month(lo-1),lo-1]}
+const todayInSaoPaulo=()=>serial(new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}))
+const today=todayInSaoPaulo(),last=today-1,previousMonthEnd=month(today)-1
+let rows,names,lo=today,hi=today,daily=[],mode=0
+const presets={'Este mês':[month(today),Math.max(month(today),last)],'Hoje':[today,today],'Ontem':[last,last],'Últimos 7 dias':[last-6,last],'Últimos 30 dias':[last-29,last],'Mês passado':[month(previousMonthEnd),previousMonthEnd]}
 function fill(a,b){$('start').value=iso(a);$('end').value=iso(b);$('error').textContent=''}
 function addPreset(key,p){let b=document.createElement('button');b.type='button';b.textContent=key;b.onclick=()=>fill(...p);$('presets').append(b)}
 for(const [key,p] of Object.entries(presets))addPreset(key,p)
@@ -281,7 +282,7 @@ if(parent!==window){
 const quickDates=[['todayBtn','Hoje'],['yesterdayBtn','Ontem'],['weekBtn','Últimos 7 dias']]
 for(const [id,label] of quickDates){
  $(id).onclick=()=>{
-  const current=serial(new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}))
+  const current=todayInSaoPaulo()
   const shift=current-today
   lo=presets[label][0]+shift
   hi=presets[label][1]+shift
@@ -290,7 +291,7 @@ for(const [id,label] of quickDates){
  }
 }
 function syncDates(busy){
- const current=serial(new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}))
+ const current=todayInSaoPaulo()
  for(const [id,label] of quickDates){
   const [a,b]=presets[label]
   $(id).disabled=busy
@@ -326,6 +327,11 @@ function refreshPeriod(){
  scope='all'
  loadReport()
 }
+function openToday(){
+ lo=hi=todayInSaoPaulo()
+ $('end').max=$('start').max=iso(hi)
+ refreshPeriod()
+}
 async function loadReport(goal){
  if(typeof goal==='string'){selectedGoal=goal;scope='all'}
  const current=++requestSequence,tab=currentTab()
@@ -351,6 +357,8 @@ async function loadReport(goal){
    account.value=accounts.some(a=>a.id===saved)?saved:(accounts.find(a=>a.status===1)?.id||accounts[0]?.id||'')
    if(!account.value)throw Error('Nenhuma conta de anúncios disponível.')
   }
+  localStorage.setItem('metrik.account',account.value)
+  if(parent!==window)parent.postMessage({type:'metrik-report-account',account:account.value},location.origin)
   reportCurrency=account.selectedOptions[0]?.dataset.currency||'BRL'
   const params=new URLSearchParams({account:account.value,since:iso(lo),until:iso(hi),level:'campaign',panel:'1',view:tab==='geral'?'overview':tab})
   if(selectedGoal)params.set('goal',selectedGoal)
@@ -360,10 +368,6 @@ async function loadReport(goal){
   activeEntities=Object.fromEntries(Object.entries(data.active||{}).map(([key,ids])=>[key,Array.isArray(ids)?new Set(ids):null]))
   $('status').textContent='Meta Ads · '+date(lo)+' – '+date(hi)
   render()
-  localStorage.setItem('metrik.account',account.value)
-  localStorage.setItem('metrik.preset','custom')
-  localStorage.setItem('metrik.customRange',iso(lo)+'/'+iso(hi))
-  if(parent!==window)parent.postMessage({type:'metrik-report-query',account:account.value,since:iso(lo),until:iso(hi)},location.origin)
  }catch(e){
   if(current!==requestSequence)return
   $('status').textContent='Meta Ads · Consulta indisponível'
@@ -378,12 +382,7 @@ async function loadReport(goal){
 }
 $('end').max=iso(today);$('start').max=iso(today)
 $('retry').onclick=()=>loadReport()
-account.onchange=refreshPeriod
-const storedRange=localStorage.getItem('metrik.customRange')
-const savedDates=localStorage.getItem('metrik.preset')
-if(savedDates==='custom'&&/^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(storedRange||'')){[lo,hi]=storedRange.split('/').map(serial)}
-else if(savedDates==='today')lo=hi=today
-else if(savedDates==='yesterday')lo=hi=last
+account.onchange=openToday
 if(parent!==window){
  new ResizeObserver(()=>{parent.postMessage({type:'metrik-report-height',height: document.body.getBoundingClientRect().height},location.origin)}).observe(document.body)
 }
@@ -392,7 +391,7 @@ document.querySelectorAll('nav a').forEach(link=>link.addEventListener('click',e
  event.preventDefault()
  if(location.hash===link.hash||(!location.hash&&link.hash==='#geral'))return
  history.pushState(null,'',link.hash)
- loadReport()
+ openToday()
 }))
-window.addEventListener('hashchange',()=>loadReport())
+window.addEventListener('hashchange',openToday)
 loadReport()

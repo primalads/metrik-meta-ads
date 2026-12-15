@@ -61,7 +61,6 @@ import FullMetaReport from "./FullMetaReport";
 import "@/metaApi.css";
 
 const STORAGE_ACCOUNT = "metrik.account";
-const STORAGE_PRESET = "metrik.preset";
 const STORAGE_CUSTOM_RANGE = "metrik.customRange";
 const QUICK_PERIOD_OPTIONS = API_PERIOD_OPTIONS.filter(({ value }) => value === "today" || value === "yesterday" || value === "last_7d");
 
@@ -71,15 +70,6 @@ function readStored(key: string): string | null {
 
 function writeStored(key: string, value: string) {
   try { window.localStorage.setItem(key, value); } catch { /* armazenamento indisponível */ }
-}
-
-function restoreApiDates(): ApiDateSelection {
-  const preset = readStored(STORAGE_PRESET);
-  if (preset === "custom") {
-    const [since, until] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
-    if (since && until && isValidApiDateRange({ since, until })) return { since, until };
-  }
-  return preset === "maximum" ? preset : QUICK_PERIOD_OPTIONS.find((option) => option.value === preset)?.value ?? "last_7d";
 }
 
 function formatApiRange({ since, until }: ApiDateRange): string {
@@ -372,7 +362,7 @@ export default function Home() {
   const needsLegacyMeta = source === "api" && (activePage !== "overview" || fullReportReady === false);
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [accountId, setAccountId] = useState<string>(() => readStored(STORAGE_ACCOUNT) ?? "");
-  const [apiDates, setApiDates] = useState<ApiDateSelection>(restoreApiDates);
+  const [apiDates, setApiDates] = useState<ApiDateSelection>("today");
   const [dateError, setDateError] = useState("");
   const [lastCustomRange, setLastCustomRange] = useState<ApiDateRange>(() => {
     const [since = "", until = ""] = (readStored(STORAGE_CUSTOM_RANGE) ?? "").split("/");
@@ -388,6 +378,7 @@ export default function Home() {
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const requestId = useRef(0);
   const legacyRequestKey = useRef("");
+  const selectedAudience = useRef<{ id: string; label: string } | null>(null);
 
   const audienceOptions = useMemo(() => {
     const choices = new Map<string, string>();
@@ -396,8 +387,11 @@ export default function Home() {
       const label = campaignFilter === "all" ? `${row.adSet.name} · ${row.campaign}` : row.adSet.name;
       choices.set(row.adSet.id, label);
     }
+    if (selectedAudience.current?.id === audienceId && !choices.has(audienceId)) {
+      choices.set(audienceId, selectedAudience.current.label);
+    }
     return [...choices].sort(([, first], [, second]) => first.localeCompare(second, "pt-BR"));
-  }, [audienceData, campaignFilter]);
+  }, [audienceData, audienceId, campaignFilter]);
   const rowsForAudience = useMemo(() => audienceId
     ? (audienceData?.rows ?? []).filter((row) => row.adSet?.id === audienceId)
     : data?.rows ?? [], [audienceData, audienceId, data]);
@@ -434,7 +428,7 @@ export default function Home() {
       setCampaignFilter("all");
       setLoadedQuery({ account, dates });
       setAudienceData(null);
-      setAudienceId("");
+      setAudienceId(selectedAudience.current?.id ?? "");
       if (!parsed.rows.length) setError("A Meta não retornou dados de veiculação para essa conta no período escolhido.");
     } catch (cause) {
       if (current !== requestId.current) return;
@@ -491,14 +485,31 @@ export default function Home() {
   }, []);
 
   function handleAccountChange(value: string) {
+    resetApiSelection();
     setAccountId(value);
     writeStored(STORAGE_ACCOUNT, value);
   }
 
-  function handlePresetChange(value: ApiDatePreset, compareWeek = false) {
-    setApiDates(value);
+  function resetApiSelection() {
+    selectedAudience.current = null;
+    setAudienceId("");
+    setApiDates("today");
+    setPeriod("all");
+  }
+
+  function handlePresetChange(value: ApiDatePreset) {
+    const compareWeek = activePage === "distribution" && value === "last_7d";
+    setApiDates(compareWeek ? "last_14d" : value);
     setPeriod(compareWeek ? "7d" : "all");
-    if (!compareWeek) writeStored(STORAGE_PRESET, value);
+  }
+
+  function handleAudienceChange(id: string, label: string) {
+    selectedAudience.current = id ? { id, label } : null;
+    setAudienceId(id);
+    if (id) {
+      setApiDates("today");
+      setPeriod("all");
+    }
   }
 
   function openCustomDates() {
@@ -522,11 +533,11 @@ export default function Home() {
     setApiDates(range);
     setPeriod("all");
     writeStored(STORAGE_CUSTOM_RANGE, `${range.since}/${range.until}`);
-    writeStored(STORAGE_PRESET, "custom");
     customDateDialog.current?.close();
   }
 
   function handleCampaignChange(value: string) {
+    selectedAudience.current = null;
     setCampaignFilter(value);
     setAudienceId("");
   }
@@ -548,6 +559,12 @@ export default function Home() {
     }
   }, [loadedQuery]);
 
+  useEffect(() => {
+    if (!needsLegacyMeta || apiLoading || !loadedQuery || !selectedAudience.current) return;
+    if (JSON.stringify([loadedQuery.account, loadedQuery.dates]) === JSON.stringify([accountId, apiDates])) {
+      void loadAudiences();
+    }
+  }, [needsLegacyMeta, loadedQuery, apiLoading, accountId, apiDates, loadAudiences]);
 
   async function handleFiles(files?: File[]) {
     if (!files?.length) return;
@@ -571,6 +588,7 @@ export default function Home() {
       setAudienceLoading(false);
       setAudienceError("");
       setData(parsed);
+      selectedAudience.current = null;
       setSource("file");
       setFetchedAt(null);
       setCampaignFilter("all");
@@ -591,6 +609,7 @@ export default function Home() {
     setPeriod("all");
     setError("");
     legacyRequestKey.current = "";
+    resetApiSelection();
     setSource("api");
   }
 
@@ -649,11 +668,10 @@ export default function Home() {
   };
 
   function changePage(page: DashboardPage) {
+    if (page === activePage) return;
+    if (isApi) resetApiSelection();
+    else if (page === "distribution") setPeriod("7d");
     setActivePage(page);
-    if (page === "distribution") {
-      setPeriod(isApi && typeof apiDates === "object" ? "all" : "7d");
-      if (isApi && (apiDates === "today" || apiDates === "yesterday" || apiDates === "last_7d")) handlePresetChange("last_14d", true);
-    }
   }
 
   return (
@@ -693,7 +711,7 @@ export default function Home() {
             <legend>Período</legend>
             <div className="api-presets">
               {QUICK_PERIOD_OPTIONS.map(({ value, label }) => (
-                <button key={value} type="button" aria-pressed={apiDates === value} disabled={apiLoading || !accountId} onClick={() => handlePresetChange(value)}>{label}</button>
+                <button key={value} type="button" aria-pressed={apiDates === value || (activePage === "distribution" && period === "7d" && apiDates === "last_14d" && value === "last_7d")} disabled={apiLoading || !accountId} onClick={() => handlePresetChange(value)}>{label}</button>
               ))}
               <button type="button" className="api-custom-trigger" aria-haspopup="dialog" aria-controls="api-custom-range" data-selected={typeof apiDates !== "string"} onClick={openCustomDates}>
                 <CalendarDays size={13} aria-hidden="true" />
@@ -706,7 +724,7 @@ export default function Home() {
               {audienceData ? (
                 <label className="api-field">
                   <span>Público · conjunto de anúncios</span>
-                  <select value={audienceId} onChange={(event) => setAudienceId(event.target.value)} disabled={apiLoading || !audienceOptions.length}>
+                  <select value={audienceId} onChange={(event) => handleAudienceChange(event.target.value, event.target.selectedOptions[0]?.text ?? "")} disabled={apiLoading || audienceLoading || !audienceOptions.length}>
                     <option value="">{audienceOptions.length ? "Todos os públicos" : "Nenhum conjunto com entrega"}</option>
                     {audienceOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
@@ -745,13 +763,7 @@ export default function Home() {
         {!useFullReport && apiLoading && <div className="loading-banner" role="status"><RefreshCw className="spin" size={15} />Buscando dados atualizados na Meta…</div>}
         {!useFullReport && error && <div className="error-banner" role="alert"><Info size={16} />{error}<button type="button" onClick={() => setError("")} aria-label="Fechar mensagem"><X size={15} /></button></div>}
         {useFullReport ? (
-          <FullMetaReport onPage={changePage} onQuery={(account, dates) => {
-            if (account === accountId && typeof apiDates !== "string" && dates.since === apiDates.since && dates.until === apiDates.until) return;
-            setAccountId(account);
-            setApiDates(dates);
-            setLastCustomRange(dates);
-            setPeriod("all");
-          }} />
+          <FullMetaReport onPage={changePage} onAccount={setAccountId} />
         ) : isOverview ? (
           <OverviewReport key={JSON.stringify([loadedQuery, data?.fileName, campaignFilter, audienceId])} rows={overviewRows} />
         ) : activePage === "distribution" ? (
